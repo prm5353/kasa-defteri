@@ -1173,6 +1173,10 @@ def main():
         ok = page.evaluate("(()=>{const mk=today().slice(0,7);let x=null;for(const m of [mk,shiftMonth(mk,1),shiftMonth(mk,2)]){x=monthPlan(m).ins.find(i=>i.k==='person'&&!i.done&&i.pid===S.persons[0].id&&String(i.id).includes(S.cards[0].id));if(x){planMonth=m;break}}if(!x)return 'satır yok';closeAll();planItemSheet('person',x.id);const t=document.getElementById('sheetBody').textContent;return t.includes('Nerede ne harcadı')&&t.includes('Kişi harcaması deneme')})()")
         page.wait_for_timeout(200)
         check("Gelen-Giden'de kişi payına dokununca nerede ne harcadığı listelenir", ok is True, ok)
+        R = page.evaluate("(()=>{const c=S.cards[0];closeAll();openSheet(head('k')+cardBlock(c,cardState(c)));const by={};curItems(c).forEach(p=>by[p.personId]=(by[p.personId]||0)+p.pamount);const box=[...document.querySelectorAll('#sheetBody .box')].find(b=>b.textContent.includes('Kimin ne kadar'));return [box.textContent.includes('bu dönem'),box.querySelectorAll('[data-cut=cur]').length,Object.values(by).filter(v=>Math.abs(v)>0.5).length,!!document.querySelector('#sheetBody [data-cut=all]')]})()")
+        check("'Kimin ne kadar harcadığı' sadece bu dönem (eski dönem yok)", R[0] and R[1] == R[2] and not R[3], R)
+        page.locator("#sheetBody [data-act=stmtperson][data-cut=cur]").first.click(); page.wait_for_timeout(200)
+        check("kişiye dokununca bu dönemin harcamaları", "Bu dönem" in page.evaluate("document.getElementById('sheetBody').textContent"))
         page.evaluate("closeAll();planMonth=today().slice(0,7);tab='ana';render()")
 
         print("Kesilmiş ekstre karşılaştırması: dönem kartın kesiminden")
