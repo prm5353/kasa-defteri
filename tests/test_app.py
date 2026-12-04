@@ -1215,6 +1215,15 @@ def main():
         check("ekran görüntüsünde emeklilik katkısı BES olarak tanınır", "BES" in r, r)
         page.evaluate("closeAll()")
 
+        print("Ticari gelir: dövizle, henüz gelmedi")
+        page.evaluate("closeAll();document.querySelector('[data-act=addticari]')?null:null;openSheet(formTx({type:'gelir',source:'Ticari Gelir',account:S.accounts[0]?.name||'',_pend:true}))"); page.wait_for_timeout(200)
+        page.fill("#txAmount", "1850"); page.select_option("#txCur", "USD"); page.dispatch_event("#txCur", "change"); page.fill("#txRate", "42"); page.fill("#sheetBody input[name=merchant]", "Dolar müşteri")
+        b0 = page.evaluate("accBalance(S.accounts[0])")
+        page.click("#sheetBody form[data-form=tx] button[type=submit]"); page.wait_for_timeout(700)
+        R = page.evaluate("(()=>{const t=txAll().find(x=>x.merchant==='Dolar müşteri');const mk=today().slice(0,7);return [t.amount,t.origCur,isPend(t),monthPlan(mk).ins.some(i=>i.title==='Dolar müşteri'&&!i.done)]})()")
+        check("bugünün tarihli ticari gelir 'henüz gelmedi' ile Gelen-Giden'de bekler, hesaba işlenmez", R == [77700, "USD", True, True] and abs(page.evaluate("accBalance(S.accounts[0])") - b0) < 0.01, R)
+        page.evaluate("closeAll()")
+
         print("Kesilmiş ekstre karşılaştırması: dönem kartın kesiminden")
         page.evaluate("j=>restoreFrom(new File([JSON.stringify(j)],'ke.json'))", SAMPLE); page.wait_for_timeout(300)
         page.click("[data-act=restoreok]"); page.wait_for_timeout(500)

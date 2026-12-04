@@ -624,7 +624,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v134';
+const APP_VER='v135';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -2665,6 +2665,7 @@ function formTx(x,type){
     <div class="two"><label class="f"><span>Tutar <span class="small muted" data-for="gider">· taksitliyse aylık</span></span><span class="curin"><input id="txAmount" name="amount" type="number" step="0.01" inputmode="decimal" required value="${x.amount!=null?(x.origCur?x.origAmt:Math.round(Math.abs(x.amount)/(x.type==='gider'&&x.inst>1?x.inst:1)*100)/100):''}"><select id="txCur" name="cur" aria-label="Para birimi">${[['TRY','₺'],['USD','$'],['EUR','€']].map(([v,l])=>`<option value="${v}" ${(x.origCur||'TRY')===v?'selected':''}>${l}</option>`).join('')}</select></span></label><label class="f">Tarih<input id="txDate" name="date" type="date" required value="${x.date||today()}"></label></div>
     <div class="two" id="txFx" ${x.origCur&&x.origCur!=='TRY'?'':'hidden'}><label class="f"><span id="txRateL">Kur (1 ${x.origCur==='EUR'?'€':'$'} = ₺)</span><input id="txRate" name="rate" type="number" step="0.0001" inputmode="decimal" value="${x.fxRate||''}"></label><div class="f"><span class="lbl2">TL karşılığı</span><b id="txTL" style="font-size:18px;display:block;padding-top:10px">${x.origCur?TL2(Math.abs(x.amount)):''}</b></div></div>
     <label class="f" data-for="gider gelir verdim transfer">Açıklama / işyeri<input id="txMerchant" name="merchant" value="${esc(x.merchant||'')}"></label>
+    ${x.id?'':`<div class="f" data-for="gelir tahsilat"><span class="lbl2">Para hesaba geldi mi?</span><label class="check"><input type="radio" name="recv" value="no" ${x._pend?'checked':''}> Henüz gelmedi · gelecek para</label><label class="check"><input type="radio" name="recv" value="yes" ${x._pend?'':'checked'}> Geldi · hesaba işle</label><div class="small muted" style="margin-top:4px">"Henüz gelmedi" dersen Gelen-Giden tablosunda tarihinde bekler; gelince üstüne dokunup "Geldi" dersin.</div></div>`}
     <label class="f" data-for="gider">Kim harcadı<select id="txPerson" name="personId">${personOpts(x.personId||ME)}</select></label>
     <div class="two" data-for="gider"><label class="f">Bir kısmı başkasının mı?<select id="txSplitP" name="splitP">${opt('','Hayır','')}${S.persons.map(p=>opt(p.id,p.name,'')).join('')}</select></label><label class="f">Onun payı (${(x.inst||1)>1?'aylık ':''}₺)<input id="txSplitA" name="splitAmt" type="number" step="0.01" inputmode="decimal" placeholder="ör. 69240"></label></div>
     <div class="f" data-for="gider" id="catWrap"><span class="lbl2">Kategori</span><input type="hidden" name="cat" value="${esc(catVal(x.category||'Market',x.sub))}">${catButton(catVal(x.category||'Market',x.sub),'form')}</div>
@@ -3162,7 +3163,7 @@ document.addEventListener('click',async e=>{
     case 'recundo':if(armed(el)){await saveTx([],[id]);closeSheet();toast('Ödeme silindi')}break;
     case 'debtpayundo':if(armed(el)){const dd=S.debts.find(x=>x.id===id);const i=+el.dataset.i;const p=dd&&(dd.payments||[])[i];if(!p)break;if(p.txId)await saveTx([],[p.txId]);const pays=dd.payments.filter((_,k)=>k!==i);await put({...dd,payments:pays,paid:false,closedAt:undefined});closeSheet();toast('Ödeme silindi')}break;
     case 'gocard':closeSheet();goTab('kart');break;
-    case 'addticari':openSheet(formTx({type:'gelir',source:'Ticari Gelir',account:S.accounts[0]?.name||''}));break;
+    case 'addticari':openSheet(formTx({type:'gelir',source:'Ticari Gelir',account:S.accounts[0]?.name||'',_pend:true}));break;
     case 'spendsheet':spendSheet();break;
     case 'spendw':spendSheet(null,el.dataset.v);break;
     case 'spends':spendSheet(el.dataset.v);break;
@@ -3442,7 +3443,8 @@ document.addEventListener('submit',async e=>{
       else Object.assign(o,{personId:g('who'),merchant:type==='tahsilat'?'Ödeme aldım':(g('merchant')||'Verdim')});
       const extra=[];
       /* mükerrer kayıt: aynı gün, aynı tutar, aynı tür ve aynı işyeri/kaynak varsa önce uyar */
-      if(PEND_T.includes(o.type)&&!o.cardId&&!o.recId&&!o.ok&&(o.date>today()||(old&&isPend(old))))o.await=true;
+      if(!old&&g('recv')==='no'&&PEND_T.includes(o.type)&&!o.cardId&&!o.recId){o.await=true;o.ok=undefined}
+      else if(PEND_T.includes(o.type)&&!o.cardId&&!o.recId&&!o.ok&&(o.date>today()||(old&&isPend(old))))o.await=true;
       if(!old&&!f.dataset.dupok){const nk=s=>normKey(s||'');const dup=txAll().find(x=>x.type===o.type&&x.date===o.date&&Math.abs(Math.abs(x.amount)-Math.abs(o.amount))<0.01&&nk(x.merchant||x.source)===nk(o.merchant||o.source));
         if(dup){f.dataset.dupok='1';delete f.dataset.busy;toast(`Aynı gün aynı tutarda "${dup.merchant||dup.source||'kayıt'}" zaten var. Yine de eklemek için tekrar Kaydet'e bas.`,6000);break}}
       /* düzenleme geçmişi: yanlış değişiklik geri alınabilsin (son 5 hâl) */
