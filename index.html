@@ -502,19 +502,21 @@ function besCompare(){const P=S.prices||{};const out={gram:{q:0},usd:{q:0},eur:{
 const besAutoKey=(a,mk)=>a.id+'|'+mk;
 let _bAuto='';async function besAuto(){const t=today();if(_bAuto===t||!S.assets)return;_bAuto=t;
   for(const a of S.assets.filter(a=>a.type==='bes'&&a.autoAmt>0&&a.autoCard&&cardById(a.autoCard)&&a.autoFrom)){const done=new Set(a.autoDone||[]);const add=[];let mk=a.autoFrom.slice(0,7);
-    for(let i=0;i<120&&mk<=t.slice(0,7);i++,mk=shiftMonth(mk,1)){const[y,m]=mk.split('-').map(Number);const d=dayIn(y,m-1,a.autoDay||1);if(d<a.autoFrom||d>t||done.has(mk))continue;
+    let nxt=false;for(let i=0;i<121&&!nxt;i++,mk=shiftMonth(mk,1)){const[y,m]=mk.split('-').map(Number);const d=dayIn(y,m-1,a.autoDay||1);if(d<a.autoFrom)continue;if(d>t)nxt=true;if(done.has(mk))continue;
       done.add(mk);if(S.tx.some(x=>x.type==='gider'&&x.cardId===a.autoCard&&Math.abs(x.amount-a.autoAmt)<0.01&&Math.abs(daysBetween(x.date,d))<=3))continue;
       add.push({id:newId(),type:'gider',amount:r2(a.autoAmt),date:d,cardId:a.autoCard,personId:ME,category:'Kişisel',sub:'BES',merchant:'BES katkı payı (otomatik talimat)',besAuto:besAutoKey(a,mk),inst:1,ts:Date.now()+add.length,via:'otomatik'})}
     if(add.length)await saveTx(add);if(done.size!==(a.autoDone||[]).length)await put({...a,autoDone:[...done]})}}
+async function fixCardIncome(){if(ls.get('kd_cinc1','')==='1')return;const acc=(S.accounts.find(a=>!isCashAcc(a))||S.accounts[0])?.name||'';const L=S.tx.filter(t=>t.type==='gelir'&&t.cardId&&t.via==='manuel').map(t=>clean({...t,cardId:'',account:acc,await:true,ok:undefined,fixedFromCard:true}));if(L.length)await saveTx(L);ls.set('kd_cinc1','1')}
 function besSheet(){shReg('bes',besSheet);const C=besCompare();const A=S.assets.find(a=>a.type==='bes');const fund=A&&num(A.value)>0?num(A.value):null;
   const opts=[['Altın',`${nfq.format(C.out.gram.q)} gr`,C.out.gram.v,'#d4a72c'],['Dolar',`${nfq.format(C.out.usd.q)} $`,C.out.usd.v,'#3fb27f'],['Euro',`${nfq.format(C.out.eur.q)} €`,C.out.eur.v,'#4a8fe0'],['BES'+(fund?' (fon değeri)':' (yatırdığın)'),'',fund??C.paid,'#e07a5f']];
   const mx=Math.max(...opts.map(o=>o[2]),1);const best=opts.reduce((a,o)=>o[2]>a[2]?o:a,opts[0]);
   const byM={};C.items.forEach(p=>{const k=p.pdate.slice(0,7);byM[k]=(byM[k]||0)+p.pamount});
   openSheet(head('Bireysel emeklilik')+`<section class="sec"><div class="eyebrow">Yatırdığım toplam${C.n?` · ${C.n} ödeme`:''}</div><div class="total">${TL(C.paid)}</div>${C.items.length?`<div class="small muted">${fmtDY(C.items[0].pdate)} – bugün</div>`:''}</section>
     <section class="sec" style="margin-top:12px"><h2>Bu parayla her ay alsaydım bugün</h2>
-      ${opts.map(o=>`<div class="catbar"><span>${o[0]}${o[1]?` <span class="small muted">· ${o[1]}</span>`:''}</span><b>${TL(o[2])} <small style="color:${o[2]-C.paid>=0?'var(--plus)':'var(--crit)'}">${o[2]-C.paid>=0?'+':'−'}${TL(Math.abs(o[2]-C.paid))}</small></b><div class="bar"><i style="width:${o[2]/mx*100}%;background:${o[3]}"></i></div></div>`).join('')}
+      ${opts.map(o=>`<div class="catbar"><span>${o[0]}${o[1]?` <span class="small muted">· ${o[1]}</span>`:''}</span><b>${TL(o[2])} ${Math.abs(o[2]-C.paid)<0.5?'<small class="muted">0 ₺</small>':`<small style="color:${o[2]-C.paid>=0?'var(--plus)':'var(--crit)'}">${o[2]-C.paid>=0?'+':'−'}${TL(Math.abs(o[2]-C.paid))}</small>`}</b><div class="bar"><i style="width:${o[2]/mx*100}%;background:${o[3]}"></i></div></div>`).join('')}
       ${C.paid>0&&best[2]-C.paid>0.5&&opts.filter(o=>Math.abs(o[2]-best[2])<0.5).length===1?`<div class="small" style="margin-top:8px">Şu ana kadar en çok kazandıran: <b>${best[0].replace(/ \(.*\)/,'')}</b></div>`:''}
       <div class="small muted" style="margin-top:6px">Her katkı payı, ödendiği günün alış fiyatıyla çevrildi ve bugünkü alış fiyatıyla değerlendi. ${C.approx?`${C.approx} ödemenin günü için kayıtlı fiyat yok, en yakın kayıtlı günün fiyatı kullanıldı (yaklaşık).`:''}${!fund?' Fon değerini girmen gerekmez; BES burada yatırdığın tutarla görünür.':''}</div></section>
+    ${(()=>{const t=today();const U=livePortions().filter(p=>p.personId===ME&&isBesTx(p)&&p.pdate>t).sort((a,b)=>a.pdate.localeCompare(b.pdate));return U.length?`<section class="sec" style="margin-top:12px"><h2>Sıradaki ödeme</h2>${U.map(p=>`<div class="sumline tap" data-act="edittx" data-id="${p.id}"><span>${fmtDY(p.pdate)} · ${esc(cardById(p.cardId)?.name||p.account||'')}</span><b>${TL(p.pamount)}</b></div>`).join('')}<div class="small muted">Kartına ileri tarihli yazıldı; ekstresine girer, o gün gelince yatırdığın toplama eklenir.</div></section>`:''})()}
     ${Object.keys(byM).length?`<section class="sec" style="margin-top:12px"><h2>Aylık ödemeler</h2>${Object.entries(byM).sort((a,b)=>b[0].localeCompare(a[0])).map(([k,v])=>`<div class="sumline"><span>${monthLabel(k)}</span><b>${TL(v)}</b></div>`).join('')}</section>`:'<div class="empty" style="margin-top:12px">Henüz BES ödemesi yok. Katkı payını kartına <b>Kişisel › BES</b> harcaması olarak gir.</div>'}
     ${(()=>{const au=A&&A.autoAmt>0?A:null;const cid=au?.autoCard||S.cards[0]?.id||'';const day=au?.autoDay||+today().slice(8,10);
       return `<section class="sec" style="margin-top:12px"><h2>Otomatik ödeme talimatı</h2>${au?`<div class="sumline"><span>Her ayın ${au.autoDay}'i · ${esc(cardById(au.autoCard)?.name||'?')}</span><b>${TL(au.autoAmt)}</b></div><div class="small muted" style="margin-bottom:8px">Günü gelince kart harcaması olarak kendiliğinden yazılır. Tutar değişirse aşağıdan güncelle.</div>`:'<p class="small muted" style="margin:0 0 8px">Fon kartından her ay otomatik çekiliyorsa bir kez gir; her ay o gün kartına <b>Kişisel › BES</b> harcaması olarak kendiliğinden yazılır, senin girmen gerekmez.</p>'}
@@ -624,7 +626,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v135';
+const APP_VER='v136';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -908,6 +910,8 @@ async function boot(){
   try{if(ls.get('kd_non2','')!=='1'){const I={...(S.catIcons||{})};const L=new Set(I.__non||[]);const t=catTree();['Araçlarım|Araç','Banka|Kredi','Banka|Kredi Kartı'].forEach(k=>{const[m,sb]=k.split('|');if(t[m]&&t[m].includes(sb))L.add(k)});
     if(L.size!==(I.__non||[]).length){I.__non=[...L];await saveCatAll(t,I)}ls.set('kd_non2','1')}}catch(e){}
   try{if(ls.get('kd_bes1','')!=='1'){const t=catTree();const I={...(S.catIcons||{})};const L=new Set(I.__non||[]);if(!t['Kişisel'])t['Kişisel']=[];if(!t['Kişisel'].includes('BES'))t['Kişisel'].push('BES');L.add('Kişisel|BES');I.__non=[...L];if(!I['Kişisel|BES'])I['Kişisel|BES']='trend';await saveCatAll(t,I);ls.set('kd_bes1','1')}}catch(e){}
+  /* bir kez: yanlışlıkla karta girilmiş gelirler (hesaba düşmüyordu) hesaba alınır ve onay bekler; gelince "Geldi" denir */
+  try{await fixCardIncome()}catch(e){}
   try{if(ls.get('kd_cash1','')!=='1'){if(!S.accounts.some(isCashAcc))await put({k:'account',name:'Nakit',balance:0,balanceAt:1,ts:Date.now()});ls.set('kd_cash1','1')}}catch(e){}
   /* Parafly: kesim günündeki (25) harcamalar bankada yeni döneme yazılıyor; son gün 24 */
   try{const pf=S.cards.find(c=>c.id==='card-parafly');if(pf&&pf.cuts&&pf.cuts['2026-10-25']){const cuts={};Object.entries(pf.cuts).forEach(([k,v])=>{cuts[k.endsWith('-25')?k.slice(0,8)+'24':k]=v});await put({...pf,cuts,cutDay:24})}}catch(e){}
@@ -2688,7 +2692,11 @@ function syncTxForm(){
   const f=document.querySelector('form[data-form="tx"]');if(!f)return;const t=f.querySelector('[name=type]').value;
   f.querySelectorAll('[data-for]').forEach(el=>el.hidden=!el.dataset.for.split(' ').includes(t));
   const p=document.getElementById('txPerson');const cw=document.getElementById('catWrap');if(cw&&t==='gider')cw.hidden=!!(p&&p.value!==ME);
-  const lb=document.getElementById('srcLbl');if(lb)lb.textContent=t==='transfer'?'Nereden':'Kart / hesap';
+  const lb=document.getElementById('srcLbl');if(lb)lb.textContent=t==='transfer'?'Nereden':t==='gelir'||t==='tahsilat'?'Hangi hesaba':'Kart / hesap';
+  /* gelir karta gelmez: kartlar gizlenir, kart seçiliyse ilk hesap seçilir */
+  const inc=t==='gelir'||t==='tahsilat';const pk=f.querySelector('[data-pick=src]');const hv=f.querySelector('input[name=src]');
+  if(pk&&hv){pk.querySelectorAll('button').forEach(b=>{if(b.dataset.v.startsWith('c:'))b.hidden=inc});
+    if(inc&&hv.value.startsWith('c:')){const a=[...pk.querySelectorAll('button')].find(b=>b.dataset.v.startsWith('a:')&&!/:Nakit$/i.test(b.dataset.v))||[...pk.querySelectorAll('button')].find(b=>!b.dataset.v.startsWith('c:'));if(a){hv.value=a.dataset.v;pk.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===a))}}}
 }
 function formCard(c){
   c=c||{};
@@ -2758,7 +2766,7 @@ function formLoanFor(){const acc=S.accounts[0]?.name||'';return head('Başkası 
   <div class="two"><label class="f">${monthLabel(planMonth)}'da kaçıncı taksit<input name="no" type="number" min="1" value="1"></label><label class="f">Toplam taksit<input name="count" type="number" min="1" placeholder="ör. 36"></label></div>
   <label class="f">Hangi hesaba girip çıkıyor<select name="account">${accOpts(acc)}</select></label>
   <button class="btn" type="submit">Kaydet</button></form>`}
-function formAsset(a){a=a||{type:'gram'};const gr=a._goal?S.recs.find(r=>r.id===a._goal):null;return head(gr?`${esc(gr.name)} · ek alım`:'Varlık')+`<form data-form="asset"><input type="hidden" name="id" value="${esc(a.id||'')}">${gr?`<input type="hidden" name="goalRec" value="${gr.id}"><input type="hidden" name="goalMk" value="${a._gmk}">`:''}<div class="two"><label class="f">Tür<select id="aType" name="type">${Object.entries(ASSET_TYPES).map(([k,l])=>opt(k,l,a.type)).join('')}</select></label><label class="f">Miktar<input id="aQty" name="qty" type="number" step="0.01" required value="${a.qty??1}"></label></div>
+function formAsset(a){a=a||{type:'gram'};const gr=a._goal?S.recs.find(r=>r.id===a._goal):null;return head(gr?`${esc(gr.name)} · ek alım`:'Varlık')+`<form data-form="asset"><input type="hidden" name="id" value="${esc(a.id||'')}">${gr?`<input type="hidden" name="goalRec" value="${gr.id}"><input type="hidden" name="goalMk" value="${a._gmk}">`:''}<div class="two"><label class="f">Tür<select id="aType" name="type">${Object.entries(ASSET_TYPES).map(([k,l])=>opt(k,l,a.type)).join('')}</select></label><label class="f" id="aQtyBox" ${a.type==='bes'?'hidden':''}>Miktar<input id="aQty" name="qty" type="number" step="0.01" required value="${a.qty??1}"></label></div>
     <label class="f" id="aSrcBox" ${FIBA_T.includes(a.type||'gram')?'':'hidden'}>Değeri hangi fiyattan hesaplansın<select name="src">${opt('harem','Harem Altın (kuyumcu alış)',srcOf({type:a.type||'gram',src:a.src}))}${opt('fiba','Fibabanka (banka alış)',srcOf({type:a.type||'gram',src:a.src}))}</select></label>
     <label class="f" id="aValBox" ${a.type==='esya'||a.type==='bes'?'':'hidden'}><span id="aValLbl">${a.type==='bes'?'Fonun bugünkü değeri (₺) · BES uygulamasındaki birikim':'Bugünkü tahmini değeri (₺) · ör. aracın 2. el değeri'}</span><input name="value" type="number" step="any" inputmode="decimal" value="${a.value||''}"></label>
     <div class="small" id="aBesNote" ${a.type==='bes'?'':'hidden'} style="margin:-4px 0 10px;color:var(--accent)">Aylık katkı payını kartına ya da hesabına <b>Kişisel › BES</b> harcaması olarak gir (ekran görüntüsünden de tanınır). Harcama sayılmaz, kart borcunda durur; yatırdığın toplam ${TL(besPaid())} kendiliğinden hesaplanır. Fon değeri isteğe bağlı; boş bırakırsan BES yatırdığın tutarla görünür.</div>
@@ -2769,11 +2777,11 @@ function formAsset(a){a=a||{type:'gram'};const gr=a._goal?S.recs.find(r=>r.id===
       ${(()=>{if(a._goal||a.type==='esya')return '';const mk=(bt?.date||a.buyDate||today()).slice(0,7);const gs=S.recs.filter(r=>r.dir==='hedef'&&recOcc(r,mk));if(!gs.length)return '';const cur=a.noGoal?'no':(bt?.recId||'');
         return `<label class="f">Yatırım hedefime say<select name="goalRec">${opt('',`Evet, ${monthLabel(mk)} hedefime sayılsın`,cur)}${gs.length>1?gs.map(r=>opt(r.id,`${r.name} hedefine say`,cur)).join(''):''}${opt('no','Hayır, hedefe sayma',cur)}</select></label><div class="small muted" style="margin:-4px 0 8px">Alış tarihi hangi aydaysa o ayın hedefine sayılır; Gelen-Giden'deki hedef satırı ve Yatırımlar'daki hedef aynı tutarı gösterir.</div>`})()}
       <div class="small muted">Hesap seçersen tutar o hesaptan otomatik düşer. Harcama sayılmaz; para varlığa dönüştüğü için net varlığın değişmez.</div></section>`})()}
-    <details ${a.usdRate||a.eurRate?'open':''} style="margin:4px 0 8px"><summary>Alış günündeki kurlar (dolar/euro bazında kâr/zarar için)</summary>
+    <details id="aFxBox" ${a.type==='bes'?'hidden':''} ${a.usdRate||a.eurRate?'open':''} style="margin:4px 0 8px"><summary>Alış günündeki kurlar (dolar/euro bazında kâr/zarar için)</summary>
       <div class="two"><label class="f">O gün dolar kuru (₺)<input name="usdRate" type="number" step="0.0001" inputmode="decimal" value="${a.usdRate||''}"></label><label class="f">O gün euro kuru (₺)<input name="eurRate" type="number" step="0.0001" inputmode="decimal" value="${a.eurRate||''}"></label></div>
       <p class="small muted" style="margin:0">Aynı türü farklı tarihlerde aldıysan her alışı ayrı varlık olarak ekle; maliyetleri ayrı hesaplarım.</p></details>
     <label class="f">Kimin birikimi<input name="owner" list="aOwners" value="${esc(a.owner||'')}" placeholder="Kendim"></label><datalist id="aOwners">${[...new Set(['Kendim','Oğlum','Karım',...S.assets.map(x=>x.owner).filter(Boolean)])].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
-    <label class="check"><input type="checkbox" name="lent" ${a.lent?'checked':''}> Bu altını birine borç verdim (şu an bende değil)</label>
+    <label class="check" id="aLentBox" ${a.type==='bes'?'hidden':''}><input type="checkbox" name="lent" ${a.lent?'checked':''}> Bu altını birine borç verdim (şu an bende değil)</label>
     <div id="lentBox" ${a.lent?'':'hidden'}><label class="f">Kime verdim<input name="who" list="aWho" value="${esc(a.who||'')}"></label><datalist id="aWho">${[...new Set(S.assets.map(x=>x.who).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join('')}</datalist><div class="two"><label class="f">Verdiğim tarih<input type="date" name="since" value="${a.since||''}"></label><label class="f">Geri vereceği tarih<input type="date" name="dueDate" value="${a.dueDate||''}"></label></div></div>
     <label class="f">Not<input id="aNote" name="note" value="${esc(a.note||'')}"></label><button class="btn" type="submit">Kaydet</button>${a.id?`<button class="btn ghost" type="button" data-act="sellasset" data-id="${a.id}">${a.type==='esya'?'Sattım':'Boz / sat'} · para hesaba gelsin</button><button class="btn danger" type="button" data-act="delasset" data-id="${a.id}">Sil</button>`:''}</form>`}
 const assetLbl=a=>a.type==='esya'?(a.name||'Mal'):a.type==='bes'?(a.name||'BES'):ASSET_TYPES[a.type]||'Varlık';
@@ -3308,7 +3316,7 @@ document.addEventListener('click',async e=>{
     case 'newasset':openSheet(formAsset());break;
     case 'assettype':assetTypeSheet(el.dataset.v);break;
     case 'bessheet':besSheet();break;
-    case 'besautooff':{const A=S.assets.find(a=>a.type==='bes');if(A){await put({...A,autoAmt:0});toast('Talimat durduruldu · eklenmiş ödemeler duruyor');setTimeout(besSheet,250)}break}
+    case 'besautooff':{const A=S.assets.find(a=>a.type==='bes');if(A){const fut=S.tx.filter(x=>x.besAuto&&x.besAuto.startsWith(A.id+'|')&&x.date>today());if(fut.length)await saveTx([],fut.map(x=>x.id));await put({...A,autoAmt:0});toast('Talimat durduruldu · eklenmiş ödemeler duruyor');setTimeout(besSheet,250)}break}
     case 'besfund':openSheet(formAsset({type:'bes',qty:1,name:'BES'}));break;
     case 'newassetof':openSheet(formAsset({type:el.dataset.v,qty:''}));break;
     case 'editasset':openSheet(formAsset(S.assets.find(x=>x.id===id)));break;
@@ -3342,7 +3350,7 @@ document.addEventListener('change',e=>{
   if((t.id==='anFrom'||t.id==='anTo')&&AN){if(t.value){if(t.id==='anFrom')AN.from=t.value;else AN.to=t.value;if(AN.from>AN.to)[AN.from,AN.to]=[AN.to,AN.from];anSave();analizSheet()}return}
   if(t.dataset&&t.dataset.anx&&AN){const key={G:'exG',S:'exS',I:'exI'}[t.dataset.anx];const set=new Set(AN[key]);if(t.checked)set.delete(t.value);else set.add(t.value);AN[key]=[...set];anSave();
     if(t.dataset.anx==='G'){const d=t.closest('details');if(d)d.querySelectorAll('input[data-anx="S"]').forEach(x=>{x.disabled=!t.checked;x.checked=t.checked&&!AN.exS.includes(x.value)})}return}
-  if(t.name==='type'&&t.closest('form[data-form="asset"]')){const bs=t.value==='bes',e=t.value==='esya'||bs;['aValBox','aNameBox'].forEach(id=>{const b=document.getElementById(id);if(b)b.hidden=!e});const bn=document.getElementById('aBesNote');if(bn)bn.hidden=!bs;const cb=document.getElementById('aCostBox');if(cb)cb.hidden=bs;const vl=document.getElementById('aValLbl');if(vl)vl.textContent=bs?'Fonun bugünkü değeri (₺) · BES uygulamasındaki birikim':'Bugünkü tahmini değeri (₺) · ör. aracın 2. el değeri';const sb=document.getElementById('aSrcBox');if(sb){sb.hidden=!FIBA_T.includes(t.value);const sel=sb.querySelector('select');if(sel&&!t.form.querySelector('[name=id]').value)sel.value=t.value==='gumus'?'fiba':'harem'}return}
+  if(t.name==='type'&&t.closest('form[data-form="asset"]')){const bs=t.value==='bes',e=t.value==='esya'||bs;['aValBox','aNameBox'].forEach(id=>{const b=document.getElementById(id);if(b)b.hidden=!e});const bn=document.getElementById('aBesNote');if(bn)bn.hidden=!bs;['aQtyBox','aFxBox','aLentBox'].forEach(id=>{const b=document.getElementById(id);if(b)b.hidden=bs});if(bs){const q=document.getElementById('aQty');if(q)q.value=1}const cb=document.getElementById('aCostBox');if(cb)cb.hidden=bs;const vl=document.getElementById('aValLbl');if(vl)vl.textContent=bs?'Fonun bugünkü değeri (₺) · BES uygulamasındaki birikim':'Bugünkü tahmini değeri (₺) · ör. aracın 2. el değeri';const sb=document.getElementById('aSrcBox');if(sb){sb.hidden=!FIBA_T.includes(t.value);const sel=sb.querySelector('select');if(sel&&!t.form.querySelector('[name=id]').value)sel.value=t.value==='gumus'?'fiba':'harem'}return}
   if(t.name==='lent'&&t.closest('form[data-form="asset"]')){const b=document.getElementById('lentBox');if(b)b.hidden=!t.checked;return}
   if(t.id==='apiModel'){ls.set('kd_model',t.value);toast('Okuma kalitesi değişti');return}
   if(t.id==='targetDate'){if(t.value){ls.set('kd3_target',t.value);render()}return}
@@ -3430,7 +3438,7 @@ document.addEventListener('submit',async e=>{
     case 'tx':{const type=g('type');let amount=Math.abs(num(g('amount')));if(amount<=0){toast('Tutar gir');return}
       /* dolar/euro: tutar TL'ye çevrilip saklanır, döviz tutarı ve kur kayıtta durur */
       const cur=g('cur')||'TRY';let fx={origCur:undefined,origAmt:undefined,fxRate:undefined};if(cur!=='TRY'){const rate=num(g('rate'));if(!(rate>0)){toast('Kuru yaz');return}fx={origCur:cur,origAmt:r2(amount),fxRate:rate};amount=r2(amount*rate)}
-      const old=txAll().find(x=>x.id===g('id'));const o={...(old||{}),...fx,id:g('id')||newId(),type,amount,date:g('date'),note:g('note')||'',...srcParse(g('src')),ts:old?.ts||Date.now(),via:old?.via||'manuel'};
+      const old=txAll().find(x=>x.id===g('id'));const sv0=(type==='gelir'||type==='tahsilat')&&String(g('src')).startsWith('c:')?'a:'+(S.accounts.find(a=>!isCashAcc(a))||S.accounts[0])?.name:g('src');const o={...(old||{}),...fx,id:g('id')||newId(),type,amount,date:g('date'),note:g('note')||'',...srcParse(sv0),ts:old?.ts||Date.now(),via:old?.via||'manuel'};
       if(type==='gider'){const pid=g('personId');const c=pid===ME?(parseCat(g('cat'))||{category:'Diğer',sub:''}):{category:'',sub:''};Object.assign(o,{merchant:g('merchant'),category:c.category,sub:c.sub,personId:pid,inst:Math.max(1,Math.round(num(g('inst'))||1))});
         const n=o.inst,no=Math.min(n,Math.max(1,Math.round(num(g('instNo'))||1)));o.amount=r2(amount*n);
         if(n>1&&no>1){const cd=cardById(o.cardId);const ic=g('instCut');
@@ -3515,6 +3523,8 @@ document.addEventListener('submit',async e=>{
     case 'besauto':{const amt=num(g('amt'));const day=Math.min(31,Math.max(1,Math.round(num(g('day')))||1));const card=g('card');const from=g('from')||today();if(!(amt>0)||!card)break;
       const A=S.assets.find(a=>a.type==='bes');const doc={...(A||{k:'asset',type:'bes',qty:1,name:'BES',value:0}),id:A?.id||newId(),autoAmt:r2(amt),autoDay:day,autoCard:card,autoFrom:from};
       if(A&&A.autoFrom!==from)doc.autoDone=(A.autoDone||[]).filter(mk=>mk<from.slice(0,7));
+      /* henüz gelmemiş (ileri tarihli) otomatik kayıtlar yeni talimatla yeniden yazılır */
+      if(A){const fut=S.tx.filter(x=>x.besAuto&&x.besAuto.startsWith(A.id+'|')&&x.date>today());if(fut.length){await saveTx([],fut.map(x=>x.id));const fm=new Set(fut.map(x=>x.besAuto.split('|')[1]));doc.autoDone=(doc.autoDone||A.autoDone||[]).filter(mk=>!fm.has(mk))}}
       await put(doc);_bAuto='';setTimeout(async()=>{await besAuto();besSheet()},300);toast('Talimat kaydedildi');break}
     case 'asset':{const lent=fd.has('lent');const ow=String(g('owner')||'').trim();const aid=g('id')||newId();await put({id:aid,k:'asset',type:g('type'),src:FIBA_T.includes(g('type'))?(g('src')||undefined):undefined,qty:num(g('qty')),note:g('note')||'',value:g('type')==='esya'||g('type')==='bes'?num(g('value'))||0:undefined,name:g('type')==='esya'||g('type')==='bes'?String(g('name')||'').trim():undefined,...(g('type')==='bes'?(()=>{const ex=S.assets.find(a=>a.id===aid)||{};const o={};['autoAmt','autoDay','autoCard','autoFrom','autoDone'].forEach(k=>{if(ex[k]!=null)o[k]=ex[k]});return o})():{}),owner:ow&&ow!=='Kendim'?ow:'',buyDate:g('buyDate')||'',noGoal:g('goalRec')==='no'?true:undefined,costTL:num(g('costTL'))||0,usdRate:num(g('usdRate'))||0,eurRate:num(g('eurRate'))||0,lent,who:lent?String(g('who')||'').trim():'',since:lent?g('since')||'':'',dueDate:lent?g('dueDate')||'':''});
       /* alış parası seçilen hesaptan düşer: tek hareket, harcama sayılmaz */
