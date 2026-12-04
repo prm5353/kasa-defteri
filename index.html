@@ -73,6 +73,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .tap{cursor:pointer}
 .chev{color:var(--muted);font-size:18px;flex:none}
 .chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--chip);color:var(--ink);white-space:nowrap}
+.fcode{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:28px;padding:0 6px;margin-right:10px;border-radius:8px;background:var(--accent-soft,rgba(63,178,127,.15));color:var(--accent);font-weight:800;font-size:12px;letter-spacing:.5px}
 .chip.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
 .chip.crit{background:color-mix(in srgb,var(--crit) 16%,transparent);color:var(--crit)}
 .chip.ok{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
@@ -628,7 +629,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v137';
+const APP_VER='v138';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -996,7 +997,7 @@ function formQuick(mode){
   if(mode==='gelir'){const acc=ls.get('kd_qa_acc','')||S.accounts[0]?.name||'';
     return head('Hızlı gelir')+seg+`<form data-form="quickin"><input class="qa-amt" name="amount" type="number" step="0.01" inputmode="decimal" placeholder="0 ₺" required>
       <div class="f" style="margin-top:12px"><span class="lbl2" style="display:flex">Gelir türü<span style="flex:1"></span><button type="button" class="linkbtn" data-act="incedit">Düzenle</button></span>${chipPick('source',incomeSrc().map(x=>[x,x]),incomeSrc()[0])}</div>
-      <div class="f"><span class="lbl2">Hangi hesaba geldi</span>${chipPick('account',[...S.accounts.map(a=>[a.name,a.name]),...(hasCashAcc()?[]:[['','Nakit']])],acc)}</div>
+      <div class="f"><span class="lbl2">Hangi hesaba geldi</span>${chipPick('account',[...plainAccs().map(a=>[a.name,a.name]),...(hasCashAcc()?[]:[['','Nakit']])],acc)}</div>
       <input class="inp" name="merchant" placeholder="Açıklama (isteğe bağlı)">
       <label class="f" style="margin-top:10px">Tarih<input type="date" name="date" value="${today()}"></label>
       <button class="btn" type="submit" style="width:100%">Kaydet</button>
@@ -1023,7 +1024,7 @@ function goalSec(){const R=goalRows(6);if(!R)return '';const c=R[5];const mx=Mat
     <div style="display:flex;gap:6px;align-items:flex-end;height:80px">${R.map(r=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%;justify-content:flex-end"><div style="position:relative;width:100%;height:60px;display:flex;align-items:flex-end"><div style="position:absolute;left:0;right:0;bottom:${r.target/mx*60}px;border-top:2px dashed var(--muted)"></div><div style="width:100%;border-radius:4px;background:${r.got>=r.target&&r.target>0?'var(--plus)':'var(--gold)'};height:${Math.max(2,r.got/mx*60)}px"></div></div><span style="font-size:10px" class="muted">${monthLabel(r.mk).slice(0,3)}</span></div>`).join('')}</div>
     <div class="small muted">Çubuk: o ay aldığın birikimlerin alış tutarı · kesikli çizgi: hedef. Alış tarihi ve tutarı girilen varlıklar sayılır.</div></section>`}
 /* net varlık: hesaplar + birikim + alacaklar − kart borçları − borçlar */
-function netWorth(){const P=S.prices||{};const cash=cashNow();const inv=S.assets.filter(a=>!isProp(a)&&a.type!=='bes').reduce((a,x)=>a+aVal(x,P),0)+(hasBes()?besVal():0),prop=S.assets.filter(isProp).reduce((a,x)=>a+aVal(x,P),0);const assets=inv+prop;
+function netWorth(){const P=S.prices||{};const cash=cashNow();const inv=S.assets.filter(a=>!isProp(a)&&a.type!=='bes').reduce((a,x)=>a+aVal(x,P),0)+(hasBes()?besVal():0)+fundsTotal(),prop=S.assets.filter(isProp).reduce((a,x)=>a+aVal(x,P),0);const assets=inv+prop;
   const owed=owedByDue().reduce((a,o)=>a+o.left,0)+S.debts.filter(d=>!d.paid&&d.dir==='alacak').reduce((a,d)=>a+debtTL(d),0);
   const cards=S.cards.reduce((a,c)=>a+Math.max(0,cardState(c)?.debt||0),0);const debts=S.debts.filter(d=>!d.paid&&d.dir!=='alacak').reduce((a,d)=>a+debtTL(d),0);
   return {cash,assets,inv,prop,owed,cards,debts,total:cash+assets+owed-cards-debts}}
@@ -1174,7 +1175,7 @@ function monthPlan(mk){
   return {ins,outs,inT,outT,left:inT-outT,goalT};
 }
 /* nakit akışı: bugünkü banka parasıyla başla, bekleyen gelir ve giderleri tarih sırasıyla işle; para yetmeyen ödemeyi işaretle */
-function cashNow(){return S.accounts.reduce((s,a)=>s+accBalance(a),0)}
+function cashNow(){return plainAccs().reduce((s,a)=>s+accBalance(a),0)}
 /* önümüzdeki 45 gün: bekleyen gelir/gider (tahminler dahil) gün gün; en dip bakiye = plan dışı rahat harcayabileceğin */
 /* ufuk: en az 45 gün; bir ay sonra yapacağın harcamaların kart ödemesi de içeride kalsın diye her kartın (bugün+30) dönemine ait son ödeme gününe kadar */
 function projDays(){const t=today();const d30=addDays(t,30);let h=addDays(t,45);S.cards.filter(c=>!c.ticari&&hasDays(c)).forEach(c=>{const due=dueFor(c,cutFor(c,d30));if(due>h)h=due});return Math.min(75,daysBetween(t,h))}
@@ -1338,7 +1339,7 @@ function planPeriod(){const {from,to}=pvRange();const t=today();const has=from<=
     <div class="psec"><div class="psh"><span>Giden</span><b>${TL(oD+oP)}</b></div>${rows(outs)||'<div class="small muted pempty">Bu aralıkta giden yok</div>'}</div></div>
     ${has?'':`<button class="btn ghost sm" style="width:100%;margin-top:10px" data-act="pvtoday">${PV==='gün'?'Bugüne':'Bu haftaya'} dön</button>`}
     <p class="small muted" style="margin:8px 0 0">${has?'Günü geçmiş bekleyen kalemler bugüne sayılır. ':''}Bir kaleme dokun: öde/geldi işaretle, tarihini düzenle.</p></section>`}
-function cashSheet(){const accs=S.accounts.map(a=>({a,b:accBalance(a)}));
+function cashSheet(){const accs=plainAccs().map(a=>({a,b:accBalance(a)}));
   openSheet(head('Hesaplarımdaki para')+`<section class="sec"><div class="total">${TL(cashNow())}</div><div class="small muted">Sadece bakiyesini girdiğin hesaplar sayılır. Bakiyeyi güncellemek için hesaba dokun.</div></section><section class="sec" style="margin-top:12px">${accRows(accs)}</section>`)}
 let gsQuery='',gsFilter='all',gsArch=true;
 function searchSheet(){shReg('search',searchSheet);
@@ -1419,7 +1420,7 @@ function planItemSheet0(k,id){
     <button class="btn ghost" style="width:100%;margin-top:10px" data-act="editrec" data-id="${r.id}">Kalemi düzenle (her ay)</button>`}));
 }
 /* ===== ÖDE EKRANI: Ana Sayfa tablosundaki gider kalemlerinde tamamını ya da bir kısmını öde ===== */
-const accChips=(sel,gel)=>`<div class="f"><span class="lbl2">${gel?'Hangi hesaba':'Hangi hesaptan'}</span>${chipPick('account',[...S.accounts.map(a=>[a.name,a.name+(a.balanceAt||isCashAcc(a)?' · '+TL(accBalance(a)):'')]),...(hasCashAcc()?[]:[['','Nakit']])],sel??(S.accounts[0]?.name||''))}</div>`;
+const accChips=(sel,gel)=>`<div class="f"><span class="lbl2">${gel?'Hangi hesaba':'Hangi hesaptan'}</span>${chipPick('account',[...plainAccs().map(a=>[a.name,a.name+(a.balanceAt||isCashAcc(a)?' · '+TL(accBalance(a)):'')]),...(hasCashAcc()?[]:[['','Nakit']])],sel??(S.accounts[0]?.name||''))}</div>`;
 function payOutUI(o){const left=r2(Math.max(0,o.left));const g=o.gel;const paidW=g?'geldi':'ödendi';
   const hid=Object.entries(o.hidden||{}).map(([k,v])=>`<input type="hidden" name="${k}" value="${esc(v)}">`).join('');
   return head(o.title)+`<section class="sec"><div class="eyebrow">${o.done?(g?'Bu ay geldi':'Bu ay ödendi'):o.paid>0.5?'Kalan':(g?'Gelecek':'Ödenecek')}</div><div class="total">${TL(o.done?o.paid:left)}</div>
@@ -1600,7 +1601,7 @@ function layoutSheet(t){shReg('lay:'+t,()=>layoutSheet(t));const C=layCfg(t);con
     <button class="btn ghost sm" style="width:100%;margin-top:10px" data-act="layreset" data-t="${t}">Varsayılana dön</button></section>`)}
 async function laySave(t,C){const I={...(S.catIcons||{})};I.__layout={...(I.__layout||{}),[t]:C};await saveCatAll(catTree(),I);render()}
 function viewHome(){
-  const accs=S.accounts.map(a=>({a,b:accBalance(a)}));const cash=accs.reduce((s,x)=>s+x.b,0);
+  const accs=plainAccs().map(a=>({a,b:accBalance(a)}));const cash=accs.reduce((s,x)=>s+x.b,0);
   const P=S.prices||{};const assetVal=S.assets.filter(a=>!isProp(a)).reduce((s,a)=>s+aVal(a,P),0);const propL=S.assets.filter(isProp);const propVal=propL.reduce((s,a)=>s+aVal(a,P),0);
   const items=spendItems(S.cards.map(c=>c.id),'month');const mine=items.filter(p=>p.personId===ME);const tot=mine.reduce((a,p)=>a+p.pamount,0);
   const by={};mine.forEach(p=>{const k=p.category||'Diğer';by[k]=(by[k]||0)+p.pamount});let rows=Object.entries(by).map(([k,v])=>({k,v})).sort((a,b)=>b.v-a.v).slice(0,8);
@@ -1616,6 +1617,7 @@ function viewHome(){
     ${accs.length?accRows(accs):'<div class="empty">Hesap yok.</div>'}
     <div class="btnrow" style="margin-top:8px">${accs.length>1?'<button class="btn sm" data-act="transfer">⇄ Hesaplar arası transfer</button>':''}<button class="btn sm ghost" data-act="newacc">+ Hesap ekle</button></div>
   </section>`],
+    ['fon','Fonlarım',`  ${fundsSec()}`],
     ['nw','Net varlık',`  ${nwSec()}`],
     ['assets','Yatırımlarım',`  <section class="sec tap" data-act="assets"><h2>Yatırımlarım<span class="sp"></span><span class="sum" style="color:var(--gold)">${TL(assetVal)}</span>${chev}</h2><div class="small muted">${S.assets.some(a=>!isProp(a))?assetGroups(S.assets.filter(a=>!isProp(a)).map(a=>({...a,val:aVal(a,P)}))).map(g=>`${esc(g.name)} ${TL(g.val)}`).join(' · '):'Altın, gümüş, dolar, euro birikimini ekle'}</div></section>`],
     ['prop','Mal varlığım',`  <section class="sec tap" data-act="assets" data-v="prop"><h2>Mal varlığım<span class="sp"></span><span class="sum">${TL(propVal)}</span>${chev}</h2><div class="small muted">${propL.length?propL.map(a=>`${esc(a.name||'Mal')} ${TL(aVal(a,P))}`).join(' · '):'Ev, araba, motosiklet gibi mallarını ekle (yatırımlardan ayrı tutulur)'}</div></section>`],
@@ -1623,6 +1625,30 @@ function viewHome(){
   ]);
 }
 
+function fundsSec(){const F=fundAccs();
+  return `<section class="sec"><h2>Fonlarım<span class="sp"></span>${F.length?`<span class="sum">${TL(fundsTotal())}</span>`:''}</h2>
+    ${F.length?F.map(f=>{const L=linkedOf(f);return `<div class="row tap" data-act="fund" data-id="${f.id}"><span class="fcode">${esc(f.code||'FON')}</span><div class="main"><div class="t">${esc(f.task||f.name)}</div><div class="s">${esc(f.bank||'')}${L?` · ${esc(L.name)}`:''}</div></div><div class="amt">${TL(accBalance(f))}</div>${chev}</div>`}).join(''):'<div class="small muted">Paranı görevlerine göre ayır: keyif kasası, araç fonu, ticari fon… Transferi sen bankadan yaparsın, uygulama kaydeder ve gösterir.</div>'}
+    <div class="btnrow" style="margin-top:8px">${F.length?'':'<button class="btn sm" data-act="fundsetup">Önerilen fonları kur</button>'}<button class="btn sm ghost" data-act="newfund">+ Fon ekle</button></div></section>`}
+function formFund(f){f=f||{};const P=plainAccs();
+  return head(f.id?'Fonu düzenle':'Yeni fon')+`<form data-form="fund"><input type="hidden" name="id" value="${esc(f.id||'')}">
+    <div class="two"><label class="f">Kod<input name="code" required maxlength="6" placeholder="ör. HLL" value="${esc(f.code||'')}" style="text-transform:uppercase"></label><label class="f">Görevi<input name="task" required placeholder="ör. Keyif Kasası" value="${esc(f.task||'')}"></label></div>
+    <div class="two"><label class="f">Banka<input name="bank" placeholder="ör. Halkbank" value="${esc(f.bank||'')}"></label><label class="f">Ne için<select name="role">${FUND_ROLES.map(([k,l])=>opt(k,l,f.role||'genel')).join('')}</select></label></div>
+    <label class="f">Bağlı vadesiz hesap · aktarma buradan, çekilen para buraya<select name="link"><option value="">Seç</option>${P.map(a=>opt(a.id,a.name+(a.bank?' · '+a.bank:''),f.linkAcc)).join('')}</select></label>
+    ${f.id?'':`<label class="f">Fonda şu an olan para (₺) · yoksa 0<input name="val" type="number" step="0.01" inputmode="decimal" value="0"></label><div class="small muted" style="margin:-4px 0 10px">Bu tutar "başlangıç aktarımı" sayılır; kazanç bundan sonraki getiriden hesaplanır.</div>`}
+    <button class="btn" type="submit">Kaydet</button></form>`}
+/* önerilen dört fon: kod + görev, banka, bağlı vadesiz (bankaya göre tahmin, sen seçersin) */
+const FUND_PRESET=[['HLL','Keyif Kasası','Halkbank','keyif',/HALK/],['HPV','Kart Parası','Halkbank','genel',/HALK/],['ALE','Araç Fonu','Akbank','arac',/AKBANK/],['YLB','Ticari Fon','Yapı Kredi','ticari',/YAPI ?KREDI|YKB/]];
+function fundSetupSheet(){const P=plainAccs();const guess=re=>(P.find(a=>re.test(asciiUp((a.bank||'')+' '+a.name))&&(a.atype||'vadesiz')==='vadesiz')||P.find(a=>re.test(asciiUp((a.bank||'')+' '+a.name))))?.id||'';
+  openSheet(head('Önerilen fonlar')+`<p class="small muted" style="margin:0 0 10px">Her fon için bağlı vadesiz hesabı seç. Fonda şu an para yoksa 0 bırak. İstemediğinin işaretini kaldır.</p><form data-form="fundsetup">
+    ${FUND_PRESET.map(([c,t,b,r,re],i)=>`<section class="sec" style="margin-bottom:10px;padding:12px"><label class="check" style="margin:0 0 6px"><input type="checkbox" name="on${i}" checked> <b>${c} ${t}</b> <span class="muted">· ${b}</span></label>
+      <div class="two"><label class="f">Bağlı vadesiz<select name="link${i}"><option value="">Seç</option>${P.map(a=>opt(a.id,a.name,guess(re))).join('')}</select></label><label class="f">Fonda şu an (₺)<input name="val${i}" type="number" step="0.01" inputmode="decimal" value="0"></label></div></section>`).join('')}
+    <button class="btn" type="submit">Fonları oluştur</button></form>`)}
+function fundSheet(id){const f=S.accounts.find(x=>x.id===id);if(!f)return;shReg('fund:'+id,()=>fundSheet(id));const v=accBalance(f);const L=linkedOf(f);
+  openSheet(head(`${esc(f.code||'')} ${esc(f.task||f.name)}`)+`<section class="sec"><div class="eyebrow">${[f.bank,(FUND_ROLES.find(x=>x[0]===f.role)||[])[1]].filter(Boolean).map(esc).join(' · ')}</div><div class="total">${TL(v)}</div>
+      <div class="small muted">Şu anki değer${f.balanceAt>1?` · değeri en son ${fmtDY(ymd(new Date(f.balanceAt)))} girdin`:''}${L?` · bağlı hesap ${esc(L.name)}`:' · bağlı vadesiz hesap seçilmedi'}</div></section>
+    <details class="sec" style="margin-top:12px" open><summary><h2>Değeri güncelle</h2></summary><div class="small muted" style="margin:4px 0 8px">Fonun getiriyle büyüyen değerini bankadan bakıp yaz. Sadece değer değişir; aktarma ya da çekme sayılmaz.</div>
+      <form data-form="fundval"><input type="hidden" name="id" value="${f.id}"><div class="two"><label class="f">Fonun değeri (₺)<input name="val" type="number" step="0.01" inputmode="decimal" required value="${r2(v)}"></label><div style="display:flex;align-items:flex-end"><button class="btn" type="submit" style="width:100%">Güncelle</button></div></div></form></details>
+    <div class="btnrow" style="margin-top:12px"><button class="btn sm ghost" data-act="editfund" data-id="${f.id}">Fonu düzenle</button><button class="btn sm danger" data-act="delacc" data-id="${f.id}">Fonu sil</button></div>`)}
 function accAmt(a,b){return a.balanceAt||isCashAcc(a)?TL(b):`${TL(b)}<small>bakiye girilmedi</small>`}
 function accRows(accs){const seen=new Set();return accs.map(({a,b})=>{
     if(a.group){if(seen.has(a.group))return '';seen.add(a.group);const g=accs.filter(x=>x.a.group===a.group);const sum=g.reduce((s,x)=>s+x.b,0);
@@ -1662,7 +1688,15 @@ function accountSheet(id,mk){
     <form data-form="accgrp" style="margin-top:12px"><input type="hidden" name="id" value="${a.id}"><div class="two"><label class="f">Grup (ör. Ticari hesap)<input class="inp" name="group" list="accGroups" value="${esc(a.group||'')}" placeholder="Grup yok"></label><div style="display:flex;align-items:flex-end"><button class="btn ghost" type="submit" style="width:100%">Grubu kaydet</button></div></div><datalist id="accGroups">${[...new Set(S.accounts.map(x=>x.group).filter(Boolean).concat(['Ticari hesap']))].map(x=>`<option value="${esc(x)}">`).join('')}</datalist></form>
     <button class="btn danger" style="width:100%;margin-top:10px" data-act="delacc" data-id="${a.id}">Hesabı sil</button></details>`);
 }
-const ACC_TYPES=[['vadesiz','Vadesiz'],['vadeli','Vadeli / birikim'],['nakit','Nakit'],['kredi','Kredili mevduat'],['diger','Diğer']];
+const ACC_TYPES=[['vadesiz','Vadesiz'],['vadeli','Vadeli / birikim'],['nakit','Nakit'],['kredi','Kredili mevduat'],['fon','Fon'],['diger','Diğer']];
+/* FON: atype 'fon' olan hesap. code (HLL), task (Keyif Kasası), role (keyif|arac|ticari|genel), linkAcc (aynı bankadaki vadesiz hesabın id'si), openVal (kurulumdaki değer = başlangıç aktarımı).
+   Değer = balance (elle girilen fon değeri) + o andan sonraki aktarma/çekmeler; transferleri olağan hesap gibi alır. Para hiçbir zaman kendiliğinden aktarılmaz. */
+const isFund=a=>a&&a.atype==='fon';
+const FUND_ROLES=[['keyif','Keyif kasası (alt bütçeli)'],['arac','Araç / birikim'],['ticari','Ticari'],['genel','Genel']];
+const fundAccs=()=>S.accounts.filter(isFund);
+const plainAccs=()=>S.accounts.filter(a=>!isFund(a));
+const fundsTotal=()=>fundAccs().reduce((s,a)=>s+accBalance(a),0);
+const linkedOf=f=>S.accounts.find(a=>a.id===f.linkAcc);
 const accTypeLbl=t=>(ACC_TYPES.find(x=>x[0]===t)||[])[1]||'';
 function formAccount(){return head('Yeni hesap')+`<form data-form="account"><label class="f">Hesap adı<input id="accName2" name="name" required placeholder="ör. Ziraat, Nakit, Altın hesabı"></label><div class="two"><label class="f">Banka<input name="bank" placeholder="ör. Ziraat Bankası"></label><label class="f">Hesap türü<select name="atype">${ACC_TYPES.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label></div><label class="f">Şu anki bakiye (₺)<input id="accBal2" name="balance" type="number" step="0.01" inputmode="decimal"></label><button class="btn" type="submit">Ekle</button></form>`}
 
@@ -2537,7 +2571,7 @@ const hasCashAcc=()=>S.accounts.some(isCashAcc);
 const accOpts=sel=>S.accounts.map(a=>opt(a.name,a.name,sel)).join('')+(hasCashAcc()?'':opt('','Nakit / diğer',sel));
 function catOpts(selV){const t=catTree();return Object.entries(t).map(([m,subs])=>subs.length?`<optgroup label="${esc(m)}">${opt(catVal(m,''),m+' (genel)',selV)}${subs.map(s=>opt(catVal(m,s),catLabel(m,s),selV)).join('')}</optgroup>`:opt(catVal(m,''),m,selV)).join('')}
 function chipPick(name,options,sel){return `<input type="hidden" name="${name}" value="${esc(sel??'')}"><div class="pick" data-pick="${name}">${options.map(([v,l])=>`<button type="button" class="${String(v)===String(sel??'')?'on':''}" data-act="pick" data-name="${name}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`}
-const srcChoices=()=>[...S.cards.map(c=>['c:'+c.id,c.name]),...S.accounts.map(a=>['a:'+a.name,a.name]),...(hasCashAcc()?[]:[['','Nakit']])];
+const srcChoices=()=>[...S.cards.map(c=>['c:'+c.id,c.name]),...plainAccs().map(a=>['a:'+a.name,a.name]),...(hasCashAcc()?[]:[['','Nakit']])];
 /* kategori seçici: önce ana başlıklar, sonra alt başlıklar, hepsi düğme */
 function catButton(v,target){const [m,sb]=String(v||'Diğer|').split('|');return `<button type="button" class="catbtn" data-act="catpick" data-target="${esc(target)}"><span>${esc(catLabel(m,sb))}</span><b aria-hidden="true">▾</b></button>`}
 let catTarget=null;
@@ -3097,6 +3131,10 @@ document.addEventListener('click',async e=>{
     case 'settings':settingsSheet();break;
     case 'delacc':{const ac=S.accounts.find(x=>x.id===id);const n=ac?linkedAcc(ac.name):0;if(armed(el,n?`${n} kayıt bu hesapta; kayıtlar kalır, hesap silinir. Tekrar dokun`:'Hesap silinir. Tekrar dokun')){closeSheet();await delUndoable(id,'Hesap silindi')}break}
     case 'newacc':openSheet(formAccount());break;
+    case 'fund':fundSheet(id);break;
+    case 'newfund':openSheet(formFund());break;
+    case 'editfund':openSheet(formFund(S.accounts.find(a=>a.id===id)));break;
+    case 'fundsetup':fundSetupSheet();break;
     case 'paycard':openSheet(formPayCard(id));break;
     case 'manstmt':openSheet(formManStmt(id,el.dataset.cut));break;
     case 'manstmtclr':if(armed(el)){const ex=S.stmts.find(x=>x.cardId===id&&x.cut===el.dataset.cut);if(ex){const {manualTotal,...rest}=ex;await put(rest)}const adj=S.tx.filter(t=>t.cardId===id&&t.stmtAdj===el.dataset.cut).map(t=>t.id);if(adj.length)await saveTx([],adj);closeSheet();toast('Elle girilen tutar kaldırıldı')}break;
@@ -3473,6 +3511,14 @@ document.addEventListener('submit',async e=>{
     case 'paystmt':{const c=cardById(g('cardId'));const cut=g('cut');const amt=num(g('amount'));
       if(amt>0)await saveTx([{id:newId(),type:'transfer',amount:amt,date:today(),account:g('account')||'',toCardId:c.id,merchant:`${c.name} ekstre ödemesi`,ts:Date.now(),via:'manuel'}]);
       const ex=S.stmts.find(s=>s.cardId===c.id&&s.cut===cut);await put({...(ex||{}),id:ex?.id,k:'stmt',cardId:c.id,cut,paid:true});closeSheet();toast('Ekstre ödendi');break}
+    case 'fund':{const code=String(g('code')||'').trim().toLocaleUpperCase('tr-TR'),task=String(g('task')||'').trim();if(!code||!task)return;const name=code+' '+task;const old=S.accounts.find(a=>a.id===g('id'));
+      if(S.accounts.some(a=>a.id!==old?.id&&a.name.toLowerCase()===name.toLowerCase())){toast('Bu adla bir hesap zaten var');return}
+      if(old){const on=old.name;if(on!==name){const list=S.tx.filter(t=>t.account===on||t.toAccount===on).map(t=>({...t,account:t.account===on?name:t.account,toAccount:t.toAccount===on?name:t.toAccount}));if(list.length)await saveTx(list)}await put({...old,name,code,task,bank:String(g('bank')||'').trim(),role:g('role')||'genel',linkAcc:g('link')||''});setTimeout(()=>fundSheet(old.id),250);toast('Fon kaydedildi');break}
+      const v=num(g('val'));await put({k:'account',name,code,task,bank:String(g('bank')||'').trim(),role:g('role')||'genel',linkAcc:g('link')||'',atype:'fon',currency:'TRY',balance:v,balanceAt:Date.now(),openVal:v,ts:Date.now()});closeSheet();toast('Fon eklendi');break}
+    case 'fundsetup':{let n=0;for(let i=0;i<FUND_PRESET.length;i++){if(!fd.has('on'+i))continue;const [c,t,b,r]=FUND_PRESET[i];const name=c+' '+t;if(S.accounts.some(a=>a.name.toLowerCase()===name.toLowerCase()))continue;const v=num(g('val'+i));
+        await put({k:'account',name,code:c,task:t,bank:b,role:r,linkAcc:g('link'+i)||'',atype:'fon',currency:'TRY',balance:v,balanceAt:Date.now(),openVal:v,ts:Date.now()+i});n++}
+      closeSheet();toast(n?`${n} fon oluşturuldu`:'Yeni fon eklenmedi');break}
+    case 'fundval':{const a=S.accounts.find(x=>x.id===g('id'));const v=num(g('val'));const vals=[...(a.vals||[]),{d:today(),v:r2(v)}].slice(-60);await put({...a,balance:v,balanceAt:Date.now(),vals});setTimeout(()=>fundSheet(a.id),250);toast('Fon değeri güncellendi');break}
     case 'accbal':{const a=S.accounts.find(x=>x.id===g('id'));await put({...a,balance:num(g('balance')),balanceAt:Date.now()});closeSheet();toast('Bakiye güncellendi');break}
     case 'account':{const fromSettings=!!f.closest('.stack');if(S.accounts.some(a=>a.name.toLowerCase()===String(g('name')).trim().toLowerCase())){toast('Bu adla bir hesap zaten var');return}await put({k:'account',name:g('name').trim(),bank:String(g('bank')||'').trim(),atype:g('atype')||'vadesiz',currency:'TRY',balance:num(g('balance')),balanceAt:g('balance')?Date.now():0,ts:Date.now()});if(fromSettings)setTimeout(settingsSheet,250);else{closeSheet();toast('Hesap eklendi')}break}
     case 'accgrp':{const a=S.accounts.find(x=>x.id===g('id'));const gr=String(g('group')||'').trim();const o={...a};if(gr)o.group=gr;else delete o.group;await put(o);closeSheet();toast(gr?`${gr} grubuna eklendi`:'Gruptan çıkarıldı');break}
