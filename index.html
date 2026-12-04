@@ -509,6 +509,8 @@ let _bAuto='';async function besAuto(){const t=today();if(_bAuto===t||!S.assets)
       done.add(mk);if(S.tx.some(x=>x.type==='gider'&&x.cardId===a.autoCard&&Math.abs(x.amount-a.autoAmt)<0.01&&Math.abs(daysBetween(x.date,d))<=3))continue;
       add.push({id:newId(),type:'gider',amount:r2(a.autoAmt),date:d,cardId:a.autoCard,personId:ME,category:'Kişisel',sub:'BES',merchant:'BES katkı payı (otomatik talimat)',besAuto:besAutoKey(a,mk),inst:1,ts:Date.now()+add.length,via:'otomatik'})}
     if(add.length)await saveTx(add);const od=a.autoDone||[];if(done.size!==od.length||[...done].some(m=>!od.includes(m)))await put({...a,autoDone:[...done]})}}
+/* silinmiş fona ait kalmış alış/satış kayıtları: para bağlı hesaba geri döner */
+let _fo=false;async function fixFundOrphans(){if(_fo||!S.accounts.length)return;_fo=true;const ids=new Set(S.accounts.map(a=>a.id));const L=S.tx.filter(t=>t.fundId&&(t.fund==='buy'||t.fund==='sell')&&!ids.has(t.fundId));if(L.length){await saveTx([],L.map(t=>t.id));toast(`Silinen fona ait ${L.length} kayıt kaldırıldı · para hesaba döndü`)}}
 async function fixCardIncome(){if(ls.get('kd_cinc1','')==='1')return;const acc=(S.accounts.find(a=>!isCashAcc(a))||S.accounts[0])?.name||'';const L=S.tx.filter(t=>t.type==='gelir'&&t.cardId&&t.via==='manuel').map(t=>clean({...t,cardId:'',account:acc,await:true,ok:undefined,fixedFromCard:true}));if(L.length)await saveTx(L);ls.set('kd_cinc1','1')}
 function besSheet(){shReg('bes',besSheet);const C=besCompare();const A=S.assets.find(a=>a.type==='bes');const fund=A&&num(A.value)>0?num(A.value):null;
   const opts=[['Altın',`${nfq.format(C.out.gram.q)} gr`,C.out.gram.v,'#d4a72c'],['Dolar',`${nfq.format(C.out.usd.q)} $`,C.out.usd.v,'#3fb27f'],['Euro',`${nfq.format(C.out.eur.q)} €`,C.out.eur.v,'#4a8fe0'],['BES'+(fund?' (fon değeri)':' (yatırdığın)'),'',fund??C.paid,'#e07a5f']];
@@ -629,7 +631,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v141';
+const APP_VER='v142';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -905,7 +907,7 @@ async function boot(){
   try{idb=await idbOpen();(await idbAll()).forEach(([k,v])=>MEM.set(k,v))}catch(e){S.error='idb';render();return}
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
   db=localDb;base=localDb.collection();
-  base.onSnapshot(snap=>{partition(snap.docs);S.loaded=true;S.error=null;render();fixPendPerson();fixLoanStart();besAuto();fixInstNames();fixProdVariants()});
+  base.onSnapshot(snap=>{partition(snap.docs);S.loaded=true;S.error=null;render();fixPendPerson();fixLoanStart();besAuto();fixFundOrphans();fixInstNames();fixProdVariants()});
   try{if(ls.get('kd_due1','')!=='1'){for(const c of S.cards){if(!c.cuts||!hasDays(c))continue;const nc=fixCuts(c.cuts,c.cutDay,c.dueDay);if(JSON.stringify(nc)!==JSON.stringify(c.cuts))await put({...c,cuts:nc})}ls.set('kd_due1','1')}}catch(e){}
   try{if(ls.get('kd_sal1','')!=='1'){if(!S.recs.some(r=>r.dir==='gelir')){await put({k:'rec',dir:'gelir',name:'Maaş',amount:80000,day:15});await put({k:'rec',dir:'gelir',name:'Ek gelir 1',amount:10000,day:25});await put({k:'rec',dir:'gelir',name:'Ek gelir 2',amount:10000,day:30})}ls.set('kd_sal1','1')}}catch(e){}
   /* kategori ağacı hiç kaydedilmemişse, kullanılan alt kategorilerle birlikte veriye yazılır (kod içindeki varsayılan değişse de kaybolmaz) */
@@ -3181,7 +3183,8 @@ document.addEventListener('click',async e=>{
     case 'close':closeAll();break;
     case 'add':openSheet(menuAdd());break;
     case 'settings':settingsSheet();break;
-    case 'delacc':{const ac=S.accounts.find(x=>x.id===id);const n=ac?linkedAcc(ac.name):0;if(armed(el,n?`${n} kayıt bu hesapta; kayıtlar kalır, hesap silinir. Tekrar dokun`:'Hesap silinir. Tekrar dokun')){closeSheet();await delUndoable(id,'Hesap silindi')}break}
+    case 'delacc':{const ac=S.accounts.find(x=>x.id===id);if(isFund(ac)){const M=fundMoves(ac);if(armed(el,M.length?`Fon ve ${M.length} alış/satış kaydı silinir; para bağlı hesaplara geri döner. Tekrar dokun`:'Fon silinir. Tekrar dokun')){closeSheet();if(M.length)await saveTx([],M.map(x=>x.id));await del(id);toast(M.length?'Fon silindi · para hesaplara geri döndü':'Fon silindi')}break}
+      const n=ac?linkedAcc(ac.name):0;if(armed(el,n?`${n} kayıt bu hesapta; kayıtlar kalır, hesap silinir. Tekrar dokun`:'Hesap silinir. Tekrar dokun')){closeSheet();await delUndoable(id,'Hesap silindi')}break}
     case 'newacc':openSheet(formAccount());break;
     case 'fund':fundSheet(id);break;
     case 'newfund':openSheet(formFund());break;

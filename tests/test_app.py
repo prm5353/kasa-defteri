@@ -1291,6 +1291,12 @@ def main():
         page.evaluate("id=>openSheet(formFund(S.accounts.find(a=>a.id===id)))", fid); page.wait_for_timeout(200)
         page.fill("#sheetBody input[name=task]", "Araç Fonu 2"); page.click("#sheetBody form[data-form=fund] button[type=submit]"); page.wait_for_timeout(600)
         check("fon düzenlenir, ad KOD + görev olur", page.evaluate("id=>S.accounts.find(a=>a.id===id).name", fid) == "ALE Araç Fonu 2")
+        bA = page.evaluate("accBalance(S.accounts.find(a=>a.id==='a1'))"); net = page.evaluate("id=>fundMoves(S.accounts.find(a=>a.id===id)).reduce((s,x)=>s+(x.fund==='buy'?x.amount:-x.amount),0)", fid)
+        page.evaluate("id=>fundSheet(id)", fid); page.wait_for_timeout(200)
+        page.locator("#sheetBody [data-act=delacc]").click(); page.wait_for_timeout(100); page.locator("#sheetBody [data-act=delacc]").click(); page.wait_for_timeout(800)
+        check("fon silinince alış/satış kayıtları silinir, para bağlı hesaba geri döner", abs(page.evaluate("accBalance(S.accounts.find(a=>a.id==='a1'))") - (bA + net)) < 0.01 and page.evaluate("id=>!S.accounts.some(a=>a.id===id)&&!S.tx.some(t=>t.fundId===id)", fid), [bA, net])
+        page.evaluate("saveTx([{id:'orph1',type:'transfer',account:'Banka',toAccount:'Yok Fon',amount:300,date:'2026-11-01',fund:'buy',fundId:'yok',units:1,uprice:300,ts:Date.now()}]).then(()=>{_fo=false;return fixFundOrphans()})"); page.wait_for_timeout(600)
+        check("önceden silinmiş fondan kalan kayıt temizlenir", page.evaluate("!S.tx.some(t=>t.id==='orph1')"))
         page.evaluate("closeAll()")
 
         print("Kesilmiş ekstre karşılaştırması: dönem kartın kesiminden")
