@@ -629,7 +629,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v138';
+const APP_VER='v139';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1628,23 +1628,25 @@ function viewHome(){
 function fundsSec(){const F=fundAccs();
   return `<section class="sec"><h2>Fonlarım<span class="sp"></span>${F.length?`<span class="sum">${TL(fundsTotal())}</span>`:''}</h2>
     ${F.length?F.map(f=>{const L=linkedOf(f);return `<div class="row tap" data-act="fund" data-id="${f.id}"><span class="fcode">${esc(f.code||'FON')}</span><div class="main"><div class="t">${esc(f.task||f.name)}</div><div class="s">${esc(f.bank||'')}${L?` · ${esc(L.name)}`:''}</div></div><div class="amt">${TL(accBalance(f))}</div>${chev}</div>`}).join(''):'<div class="small muted">Paranı görevlerine göre ayır: keyif kasası, araç fonu, ticari fon… Transferi sen bankadan yaparsın, uygulama kaydeder ve gösterir.</div>'}
-    <div class="btnrow" style="margin-top:8px">${F.length?'':'<button class="btn sm" data-act="fundsetup">Önerilen fonları kur</button>'}<button class="btn sm ghost" data-act="newfund">+ Fon ekle</button></div></section>`}
+    <div class="btnrow" style="margin-top:8px">${F.length?'':'<button class="btn sm" data-act="fundsetup">Fonlarını kur</button>'}<button class="btn sm ghost" data-act="newfund">+ Fon ekle</button></div></section>`}
 function formFund(f){f=f||{};const P=plainAccs();
   return head(f.id?'Fonu düzenle':'Yeni fon')+`<form data-form="fund"><input type="hidden" name="id" value="${esc(f.id||'')}">
     <div class="two"><label class="f">Kod<input name="code" required maxlength="6" placeholder="ör. HLL" value="${esc(f.code||'')}" style="text-transform:uppercase"></label><label class="f">Görevi<input name="task" required placeholder="ör. Keyif Kasası" value="${esc(f.task||'')}"></label></div>
-    <div class="two"><label class="f">Banka<input name="bank" placeholder="ör. Halkbank" value="${esc(f.bank||'')}"></label><label class="f">Ne için<select name="role">${FUND_ROLES.map(([k,l])=>opt(k,l,f.role||'genel')).join('')}</select></label></div>
+    <div class="two"><label class="f">Banka<input name="bank" placeholder="ör. Halkbank" value="${esc(f.bank||'')}"></label><label class="f">Görev türü · istediğini yaz<input name="role" list="fundRoles" placeholder="ör. Keyif, Birikim" value="${esc(roleLbl(f.role))}"></label></div><datalist id="fundRoles">${fundRoleList().map(r=>`<option value="${esc(r)}">`).join('')}</datalist>
     <label class="f">Bağlı vadesiz hesap · aktarma buradan, çekilen para buraya<select name="link"><option value="">Seç</option>${P.map(a=>opt(a.id,a.name+(a.bank?' · '+a.bank:''),f.linkAcc)).join('')}</select></label>
     ${f.id?'':`<label class="f">Fonda şu an olan para (₺) · yoksa 0<input name="val" type="number" step="0.01" inputmode="decimal" value="0"></label><div class="small muted" style="margin:-4px 0 10px">Bu tutar "başlangıç aktarımı" sayılır; kazanç bundan sonraki getiriden hesaplanır.</div>`}
     <button class="btn" type="submit">Kaydet</button></form>`}
 /* önerilen dört fon: kod + görev, banka, bağlı vadesiz (bankaya göre tahmin, sen seçersin) */
-const FUND_PRESET=[['HLL','Keyif Kasası','Halkbank','keyif',/HALK/],['HPV','Kart Parası','Halkbank','genel',/HALK/],['ALE','Araç Fonu','Akbank','arac',/AKBANK/],['YLB','Ticari Fon','Yapı Kredi','ticari',/YAPI ?KREDI|YKB/]];
-function fundSetupSheet(){const P=plainAccs();const guess=re=>(P.find(a=>re.test(asciiUp((a.bank||'')+' '+a.name))&&(a.atype||'vadesiz')==='vadesiz')||P.find(a=>re.test(asciiUp((a.bank||'')+' '+a.name))))?.id||'';
-  openSheet(head('Önerilen fonlar')+`<p class="small muted" style="margin:0 0 10px">Her fon için bağlı vadesiz hesabı seç. Fonda şu an para yoksa 0 bırak. İstemediğinin işaretini kaldır.</p><form data-form="fundsetup">
-    ${FUND_PRESET.map(([c,t,b,r,re],i)=>`<section class="sec" style="margin-bottom:10px;padding:12px"><label class="check" style="margin:0 0 6px"><input type="checkbox" name="on${i}" checked> <b>${c} ${t}</b> <span class="muted">· ${b}</span></label>
-      <div class="two"><label class="f">Bağlı vadesiz<select name="link${i}"><option value="">Seç</option>${P.map(a=>opt(a.id,a.name,guess(re))).join('')}</select></label><label class="f">Fonda şu an (₺)<input name="val${i}" type="number" step="0.01" inputmode="decimal" value="0"></label></div></section>`).join('')}
+const FUND_PRESET=[['KYF','Keyif Kasası','','Keyif'],['ACL','Acil Durum Fonu','','Acil durum'],['ARC','Araç Fonu','','Araç'],['TCR','Ticari Fon','','Ticari']];
+function fundSetupSheet(){const P=plainAccs();
+  openSheet(head('Fonlarını kur')+`<p class="small muted" style="margin:0 0 10px">Aşağıdakiler sadece örnek: kodu, görevi, bankayı ve görev türünü istediğin gibi değiştir. İstemediğin satırın işaretini kaldır. Fonda şu an para yoksa 0 bırak.</p><form data-form="fundsetup"><datalist id="fundRoles">${fundRoleList().map(r=>`<option value="${esc(r)}">`).join('')}</datalist>
+    ${FUND_PRESET.map(([c,t,b,r],i)=>`<section class="sec" style="margin-bottom:10px;padding:12px"><label class="check" style="margin:0 0 6px"><input type="checkbox" name="on${i}" checked> <b>Fon ${i+1}</b></label>
+      <div class="two"><label class="f">Kod<input name="code${i}" maxlength="6" value="${c}" style="text-transform:uppercase"></label><label class="f">Görevi<input name="task${i}" value="${t}"></label></div>
+      <div class="two"><label class="f">Banka<input name="bank${i}" value="${b}" placeholder="ör. Halkbank"></label><label class="f">Görev türü<input name="role${i}" list="fundRoles" value="${r}"></label></div>
+      <div class="two"><label class="f">Bağlı vadesiz<select name="link${i}"><option value="">Seç</option>${P.map(a=>opt(a.id,a.name)).join('')}</select></label><label class="f">Fonda şu an (₺)<input name="val${i}" type="number" step="0.01" inputmode="decimal" value="0"></label></div></section>`).join('')}
     <button class="btn" type="submit">Fonları oluştur</button></form>`)}
 function fundSheet(id){const f=S.accounts.find(x=>x.id===id);if(!f)return;shReg('fund:'+id,()=>fundSheet(id));const v=accBalance(f);const L=linkedOf(f);
-  openSheet(head(`${esc(f.code||'')} ${esc(f.task||f.name)}`)+`<section class="sec"><div class="eyebrow">${[f.bank,(FUND_ROLES.find(x=>x[0]===f.role)||[])[1]].filter(Boolean).map(esc).join(' · ')}</div><div class="total">${TL(v)}</div>
+  openSheet(head(`${esc(f.code||'')} ${esc(f.task||f.name)}`)+`<section class="sec"><div class="eyebrow">${[f.bank,roleLbl(f.role)].filter(Boolean).map(esc).join(' · ')}</div><div class="total">${TL(v)}</div>
       <div class="small muted">Şu anki değer${f.balanceAt>1?` · değeri en son ${fmtDY(ymd(new Date(f.balanceAt)))} girdin`:''}${L?` · bağlı hesap ${esc(L.name)}`:' · bağlı vadesiz hesap seçilmedi'}</div></section>
     <details class="sec" style="margin-top:12px" open><summary><h2>Değeri güncelle</h2></summary><div class="small muted" style="margin:4px 0 8px">Fonun getiriyle büyüyen değerini bankadan bakıp yaz. Sadece değer değişir; aktarma ya da çekme sayılmaz.</div>
       <form data-form="fundval"><input type="hidden" name="id" value="${f.id}"><div class="two"><label class="f">Fonun değeri (₺)<input name="val" type="number" step="0.01" inputmode="decimal" required value="${r2(v)}"></label><div style="display:flex;align-items:flex-end"><button class="btn" type="submit" style="width:100%">Güncelle</button></div></div></form></details>
@@ -1692,7 +1694,10 @@ const ACC_TYPES=[['vadesiz','Vadesiz'],['vadeli','Vadeli / birikim'],['nakit','N
 /* FON: atype 'fon' olan hesap. code (HLL), task (Keyif Kasası), role (keyif|arac|ticari|genel), linkAcc (aynı bankadaki vadesiz hesabın id'si), openVal (kurulumdaki değer = başlangıç aktarımı).
    Değer = balance (elle girilen fon değeri) + o andan sonraki aktarma/çekmeler; transferleri olağan hesap gibi alır. Para hiçbir zaman kendiliğinden aktarılmaz. */
 const isFund=a=>a&&a.atype==='fon';
-const FUND_ROLES=[['keyif','Keyif kasası (alt bütçeli)'],['arac','Araç / birikim'],['ticari','Ticari'],['genel','Genel']];
+/* görev türü serbest yazılır (her kullanıcı kendi türünü tanımlar); öneri listesi + daha önce yazılanlar */
+const FUND_ROLE_SUG=['Keyif','Birikim','Araç','Ticari','Acil durum','Tatil','Eğitim','Ev','Genel'];
+const roleLbl=r=>({keyif:'Keyif',arac:'Araç',ticari:'Ticari',genel:'Genel'})[r]||r||'';
+const fundRoleList=()=>[...new Set([...FUND_ROLE_SUG,...fundAccs().map(f=>roleLbl(f.role)).filter(Boolean)])];
 const fundAccs=()=>S.accounts.filter(isFund);
 const plainAccs=()=>S.accounts.filter(a=>!isFund(a));
 const fundsTotal=()=>fundAccs().reduce((s,a)=>s+accBalance(a),0);
@@ -3513,10 +3518,10 @@ document.addEventListener('submit',async e=>{
       const ex=S.stmts.find(s=>s.cardId===c.id&&s.cut===cut);await put({...(ex||{}),id:ex?.id,k:'stmt',cardId:c.id,cut,paid:true});closeSheet();toast('Ekstre ödendi');break}
     case 'fund':{const code=String(g('code')||'').trim().toLocaleUpperCase('tr-TR'),task=String(g('task')||'').trim();if(!code||!task)return;const name=code+' '+task;const old=S.accounts.find(a=>a.id===g('id'));
       if(S.accounts.some(a=>a.id!==old?.id&&a.name.toLowerCase()===name.toLowerCase())){toast('Bu adla bir hesap zaten var');return}
-      if(old){const on=old.name;if(on!==name){const list=S.tx.filter(t=>t.account===on||t.toAccount===on).map(t=>({...t,account:t.account===on?name:t.account,toAccount:t.toAccount===on?name:t.toAccount}));if(list.length)await saveTx(list)}await put({...old,name,code,task,bank:String(g('bank')||'').trim(),role:g('role')||'genel',linkAcc:g('link')||''});setTimeout(()=>fundSheet(old.id),250);toast('Fon kaydedildi');break}
-      const v=num(g('val'));await put({k:'account',name,code,task,bank:String(g('bank')||'').trim(),role:g('role')||'genel',linkAcc:g('link')||'',atype:'fon',currency:'TRY',balance:v,balanceAt:Date.now(),openVal:v,ts:Date.now()});closeSheet();toast('Fon eklendi');break}
-    case 'fundsetup':{let n=0;for(let i=0;i<FUND_PRESET.length;i++){if(!fd.has('on'+i))continue;const [c,t,b,r]=FUND_PRESET[i];const name=c+' '+t;if(S.accounts.some(a=>a.name.toLowerCase()===name.toLowerCase()))continue;const v=num(g('val'+i));
-        await put({k:'account',name,code:c,task:t,bank:b,role:r,linkAcc:g('link'+i)||'',atype:'fon',currency:'TRY',balance:v,balanceAt:Date.now(),openVal:v,ts:Date.now()+i});n++}
+      if(old){const on=old.name;if(on!==name){const list=S.tx.filter(t=>t.account===on||t.toAccount===on).map(t=>({...t,account:t.account===on?name:t.account,toAccount:t.toAccount===on?name:t.toAccount}));if(list.length)await saveTx(list)}await put({...old,name,code,task,bank:String(g('bank')||'').trim(),role:String(g('role')||'').trim(),linkAcc:g('link')||''});setTimeout(()=>fundSheet(old.id),250);toast('Fon kaydedildi');break}
+      const v=num(g('val'));await put({k:'account',name,code,task,bank:String(g('bank')||'').trim(),role:String(g('role')||'').trim(),linkAcc:g('link')||'',atype:'fon',currency:'TRY',balance:v,balanceAt:Date.now(),openVal:v,ts:Date.now()});closeSheet();toast('Fon eklendi');break}
+    case 'fundsetup':{let n=0;for(let i=0;i<FUND_PRESET.length;i++){if(!fd.has('on'+i))continue;const c=String(g('code'+i)||'').trim().toLocaleUpperCase('tr-TR'),t=String(g('task'+i)||'').trim();if(!c||!t)continue;const name=c+' '+t;if(S.accounts.some(a=>a.name.toLowerCase()===name.toLowerCase()))continue;const v=num(g('val'+i));
+        await put({k:'account',name,code:c,task:t,bank:String(g('bank'+i)||'').trim(),role:String(g('role'+i)||'').trim(),linkAcc:g('link'+i)||'',atype:'fon',currency:'TRY',balance:v,balanceAt:Date.now(),openVal:v,ts:Date.now()+i});n++}
       closeSheet();toast(n?`${n} fon oluşturuldu`:'Yeni fon eklenmedi');break}
     case 'fundval':{const a=S.accounts.find(x=>x.id===g('id'));const v=num(g('val'));const vals=[...(a.vals||[]),{d:today(),v:r2(v)}].slice(-60);await put({...a,balance:v,balanceAt:Date.now(),vals});setTimeout(()=>fundSheet(a.id),250);toast('Fon değeri güncellendi');break}
     case 'accbal':{const a=S.accounts.find(x=>x.id===g('id'));await put({...a,balance:num(g('balance')),balanceAt:Date.now()});closeSheet();toast('Bakiye güncellendi');break}
