@@ -631,7 +631,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v143';
+const APP_VER='v144';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1548,8 +1548,8 @@ function incEditSheet(){const L=incomeSrc();openSheet(head('Gelir türleri')+`<s
     <button class="btn ghost" style="width:100%;margin-top:6px" data-act="quickinopen">‹ Gelir girişine dön</button></section>`)}
 async function incSave(list){S.incSrc=list;await put({id:'incsrc',k:'incsrc',list})}
 /* hesaplar arası transfer; banka ücreti Banka › Komisyon harcaması olarak gönderen hesaptan düşer */
-function formTransfer(from){const A=S.accounts.map(a=>[a.name,a.name+' · '+TL(accBalance(a))]);from=from||S.accounts[0]?.name||'';const to=S.accounts.find(a=>a.name!==from)?.name||'';
-  return head('Hesaplar arası transfer')+`<form data-form="transfer"><div class="f"><span class="lbl2">Nereden</span>${chipPick('from',A,from)}</div><div class="f"><span class="lbl2">Nereye</span>${chipPick('to',A,to)}</div>
+function formTransfer(from){/* fonlar burada yok: fona aktarma/bozdurma fon ekranındaki "Fon al / Fon sat" ile */const PA=plainAccs();const A=PA.map(a=>[a.name,a.name+' · '+TL(accBalance(a))]);from=from&&PA.some(a=>a.name===from)?from:PA[0]?.name||'';const to=PA.find(a=>a.name!==from)?.name||'';
+  return head('Hesaplar arası transfer')+`<form data-form="transfer"><div class="f"><span class="lbl2">Nereden</span>${chipPick('from',A,from)}</div><div class="f"><span class="lbl2">Nereye</span>${chipPick('to',A,to)}</div>${fundAccs().length?'<div class="small muted" style="margin:-4px 0 10px">Fona aktarmak ya da fonu bozdurmak için Fonlarım\'da fona dokunup "Fon al" / "Fon sat" kullan.</div>':''}
     <label class="f">Tutar (₺)<input name="amount" type="number" step="0.01" inputmode="decimal" required></label>
     <label class="f">Banka transfer ücreti / komisyon (₺) <span class="small muted">· kesilmediyse boş bırak</span><input name="fee" type="number" step="0.01" inputmode="decimal" placeholder="0"></label>
     <label class="f">Tarih<input type="date" name="date" value="${today()}"></label><label class="f">Not<input name="note"></label>
@@ -2627,7 +2627,7 @@ function personSheet(pid){shReg('person:'+pid,()=>personSheet(pid));
 /* ===================== FORMLAR ===================== */
 const opt=(v,l,sel)=>`<option value="${esc(v)}" ${String(sel)===String(v)?'selected':''}>${esc(l)}</option>`;
 const personOpts=sel=>[opt(ME,'Ben',sel),...S.persons.map(p=>opt(p.id,p.name,sel))].join('');
-const srcOpts=sel=>`<optgroup label="Kartlar">${S.cards.map(c=>opt('c:'+c.id,c.name,sel)).join('')}</optgroup><optgroup label="Hesaplar">${S.accounts.map(a=>opt('a:'+a.name,a.name,sel)).join('')}${hasCashAcc()?'':opt('','Nakit / diğer',sel)}</optgroup>`;
+const srcOpts=sel=>`<optgroup label="Kartlar">${S.cards.map(c=>opt('c:'+c.id,c.name,sel)).join('')}</optgroup><optgroup label="Hesaplar">${S.accounts.filter(a=>!isFund(a)||sel==='a:'+a.name).map(a=>opt('a:'+a.name,a.name,sel)).join('')}${hasCashAcc()?'':opt('','Nakit / diğer',sel)}</optgroup>`;
 const hasCashAcc=()=>S.accounts.some(isCashAcc);
 const accOpts=sel=>S.accounts.map(a=>opt(a.name,a.name,sel)).join('')+(hasCashAcc()?'':opt('','Nakit / diğer',sel));
 function catOpts(selV){const t=catTree();return Object.entries(t).map(([m,subs])=>subs.length?`<optgroup label="${esc(m)}">${opt(catVal(m,''),m+' (genel)',selV)}${subs.map(s=>opt(catVal(m,s),catLabel(m,s),selV)).join('')}</optgroup>`:opt(catVal(m,''),m,selV)).join('')}
