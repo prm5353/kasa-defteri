@@ -1207,6 +1207,8 @@ def main():
         check("otomatik yazılan silinirse tekrar yazılmaz", page.evaluate("S.tx.filter(x=>x.besAuto).length") == 1)
         r = page.evaluate("(DUPUSED=new Set(),rowFromAI({merchant:'ABC HAYAT EMEKLILIK',amount:'2000',date:'2026-11-06'},'card:'+S.cards[0].id,true).dup)")
         check("ekran görüntüsündeki aynı BES çekimi 'zaten eklenmiş' sayılır", r == "dup", r)
+        r = page.evaluate("(DUPUSED=new Set(),rowFromAI({merchant:'ANADOLU HAYAT',amount:'2000',date:'2026-11-04'},'card:'+S.cards[0].id,true).dup)")
+        check("bankada adı farklı yazsa da (emeklilik geçmese de) otomatik BES ile eşleşir", r == "dup", r)
         page.fill("#sheetBody form[data-form=besauto] input[name=amt]", "2500") if page.locator("#sheetBody form[data-form=besauto]").count() else None
         page.evaluate("closeAll()")
         r = page.evaluate("(DUPUSED=new Set(),rowFromAI({merchant:'XYZ EMEKLİLİK KATKI',amount:'1500',date:'2026-10-01'},'card:'+S.cards[0].id,true).cat)")

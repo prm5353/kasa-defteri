@@ -503,7 +503,7 @@ const besAutoKey=(a,mk)=>a.id+'|'+mk;
 let _bAuto='';async function besAuto(){const t=today();if(_bAuto===t||!S.assets)return;_bAuto=t;
   for(const a of S.assets.filter(a=>a.type==='bes'&&a.autoAmt>0&&a.autoCard&&cardById(a.autoCard)&&a.autoFrom)){const done=new Set(a.autoDone||[]);const add=[];let mk=a.autoFrom.slice(0,7);
     for(let i=0;i<120&&mk<=t.slice(0,7);i++,mk=shiftMonth(mk,1)){const[y,m]=mk.split('-').map(Number);const d=dayIn(y,m-1,a.autoDay||1);if(d<a.autoFrom||d>t||done.has(mk))continue;
-      done.add(mk);if(S.tx.some(x=>x.cardId===a.autoCard&&isBesTx(x)&&Math.abs(x.amount-a.autoAmt)<0.01&&Math.abs(daysBetween(x.date,d))<=3))continue;
+      done.add(mk);if(S.tx.some(x=>x.type==='gider'&&x.cardId===a.autoCard&&Math.abs(x.amount-a.autoAmt)<0.01&&Math.abs(daysBetween(x.date,d))<=3))continue;
       add.push({id:newId(),type:'gider',amount:r2(a.autoAmt),date:d,cardId:a.autoCard,personId:ME,category:'Kişisel',sub:'BES',merchant:'BES katkı payı (otomatik talimat)',besAuto:besAutoKey(a,mk),inst:1,ts:Date.now()+add.length,via:'otomatik'})}
     if(add.length)await saveTx(add);if(done.size!==(a.autoDone||[]).length)await put({...a,autoDone:[...done]})}}
 function besSheet(){shReg('bes',besSheet);const C=besCompare();const A=S.assets.find(a=>a.type==='bes');const fund=A&&num(A.value)>0?num(A.value):null;
@@ -624,7 +624,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v133';
+const APP_VER='v134';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -2845,7 +2845,7 @@ let DUPUSED=new Set();
 function dupState(r){
   const type=r.kind==='gelir'?'gelir':'gider';const amt=r.kind==='iade'?-r.amount:r.amount;let st=null;
   const rb=String(r.cat||'').endsWith('|BES');
-  for(const x of groupedTx()){if(x.type!==type||Math.abs(x.amount-amt)>0.01)continue;const dd=Math.abs(daysBetween(x.date,r.date));if(rb&&isBesTx(x)&&dd<=4&&!DUPUSED.has(x.id)){DUPUSED.add(x.id);r._dupOf=x;return 'dup'}if(dd>2)continue;const a=firstWord(x.merchant),b=firstWord(r.merchant);if(dd<=1&&(a===b||!a||!b)){if(DUPUSED.has(x.id)){st="similar";continue}DUPUSED.add(x.id);r._dupOf=x;return 'dup'}st='similar';r._simOf=r._simOf||x}
+  for(const x of groupedTx()){if(x.type!==type||Math.abs(x.amount-amt)>0.01)continue;const dd=Math.abs(daysBetween(x.date,r.date));if((rb||x.besAuto)&&isBesTx(x)&&dd<=4&&!DUPUSED.has(x.id)){DUPUSED.add(x.id);r._dupOf=x;return 'dup'}if(dd>2)continue;const a=firstWord(x.merchant),b=firstWord(r.merchant);if(dd<=1&&(a===b||!a||!b)){if(DUPUSED.has(x.id)){st="similar";continue}DUPUSED.add(x.id);r._dupOf=x;return 'dup'}st='similar';r._simOf=r._simOf||x}
   return st;
 }
 const imgAccept=()=>sampleCaps?.images?.mediaTypes?.join(',')||'image/*';
