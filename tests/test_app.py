@@ -1194,6 +1194,10 @@ def main():
         page.evaluate("closeAll();assetsSheet('inv')"); page.wait_for_timeout(300)
         sb = page.evaluate("document.getElementById('sheetBody').textContent")
         check("Yatırımlar'da BES: değer ve yatırdığım toplam, kazanç", "BES (bireysel emeklilik)" in sb and "Yatırdığım 1.500" in sb and "+150" in sb, sb[:400])
+        R = page.evaluate("""(()=>{const keep=S.prices;S.prices={gram:3300,usd:44,eur:50,history:{'2026-10-01':{gram:2800,usd:40,eur:45},[today()]:{gram:3000,usd:42,eur:48}}};
+          const C=besCompare();closeAll();besSheet();const t=document.getElementById('sheetBody').textContent;S.prices=keep;return [C.out.gram.q,C.out.gram.v,C.out.usd.v,t.includes('Bu parayla her ay alsaydım'),t.includes('Altın'),t.includes('Dolar'),t.includes('Euro')]})()""")
+        check("BES: katkılar o günkü fiyatla altın/dolar/euroya çevrilip bugünkü değeri", abs(R[0]-0.5) < 1e-9 and abs(R[1]-1650) < 0.01 and abs(R[2]-1500/42*44) < 0.01 and all(R[3:]), R)
+        page.evaluate("closeAll()")
         r = page.evaluate("(DUPUSED=new Set(),rowFromAI({merchant:'XYZ EMEKLİLİK KATKI',amount:'1500',date:'2026-10-01'},'card:'+S.cards[0].id,true).cat)")
         check("ekran görüntüsünde emeklilik katkısı BES olarak tanınır", "BES" in r, r)
         page.evaluate("closeAll()")
