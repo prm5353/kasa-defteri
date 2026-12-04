@@ -1182,6 +1182,22 @@ def main():
         check("kişiye dokununca bu dönemin harcamaları", "Bu dönem" in page.evaluate("document.getElementById('sheetBody').textContent"))
         page.evaluate("closeAll();planMonth=today().slice(0,7);tab='ana';render()")
 
+        print("BES")
+        page.evaluate("ls.set('kd_bes1','');location.reload()"); T_wait = None
+        wait_loaded(page); page.wait_for_timeout(800)
+        R = page.evaluate("[catTree()['Kişisel'].includes('BES'),nonSpend('Kişisel','BES')]")
+        check("Kişisel › BES kategorisi var ve harcama sayılmıyor", R == [True, True], R)
+        mk = page.evaluate("today().slice(0,7)"); c0 = page.evaluate("m=>mineTotal(m)", mk); d0 = page.evaluate("cardState(S.cards[0]).T.debt")
+        page.evaluate("saveTx([{id:'bes1',type:'gider',amount:1500,date:today(),cardId:S.cards[0].id,personId:'me',category:'Kişisel',sub:'BES',merchant:'Emeklilik katkı payı',ts:Date.now()}])"); page.wait_for_timeout(400)
+        check("BES katkısı kart borcuna girer, harcamaya girmez", abs(page.evaluate("cardState(S.cards[0]).T.debt") - d0 - 1500) < 0.01 and abs(page.evaluate("m=>mineTotal(m)", mk) - c0) < 0.01)
+        page.evaluate("put({k:'asset',type:'bes',qty:1,value:1650,name:'BES'})"); page.wait_for_timeout(400)
+        page.evaluate("closeAll();assetsSheet('inv')"); page.wait_for_timeout(300)
+        sb = page.evaluate("document.getElementById('sheetBody').textContent")
+        check("Yatırımlar'da BES: değer ve yatırdığım toplam, kazanç", "BES (bireysel emeklilik)" in sb and "Yatırdığım 1.500" in sb and "+150" in sb, sb[:400])
+        r = page.evaluate("(DUPUSED=new Set(),rowFromAI({merchant:'XYZ EMEKLİLİK KATKI',amount:'1500',date:'2026-10-01'},'card:'+S.cards[0].id,true).cat)")
+        check("ekran görüntüsünde emeklilik katkısı BES olarak tanınır", "BES" in r, r)
+        page.evaluate("closeAll()")
+
         print("Kesilmiş ekstre karşılaştırması: dönem kartın kesiminden")
         page.evaluate("j=>restoreFrom(new File([JSON.stringify(j)],'ke.json'))", SAMPLE); page.wait_for_timeout(300)
         page.click("[data-act=restoreok]"); page.wait_for_timeout(500)
