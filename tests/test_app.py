@@ -1024,6 +1024,9 @@ def main():
         r = page.evaluate("rowFromAI({merchant:'APPLE (2/6)',amount:'500',date:'2026-11-03'},'card:c1',true)")
         check("ekran görüntüsünden gelen satırda ad temiz, taksit 2/6 olarak algılanır", r["merchant"] == "APPLE" and r["inst"] == 6 and r["no"] == 2, r)
         check("'SHELL 24/7' gibi adlar bozulmaz", page.evaluate("stripInst('SHELL 24/7').name") == "SHELL 24/7")
+        page.evaluate("saveTx([{id:'dupf',type:'gider',amount:777.5,date:'2026-11-04',cardId:'c1',personId:S.persons[0].id,category:'Giyim',sub:'',merchant:'KOTON',ts:3}])"); page.wait_for_timeout(400)
+        r = page.evaluate("(DUPUSED=new Set(),(()=>{const r=rowFromAI({merchant:'KOTON',amount:'777,50',date:'2026-11-04'},'card:c1',true);return {dup:r.dup,on:r.on,p:r.personId,want:S.persons[0].id,html:rvRow(r,0)}})())")
+        check("daha önce eklenmiş satır, kayıttaki kişiyle görünür (benim değil)", r["dup"] == "dup" and not r["on"] and r["p"] == r["want"] and "harcaması olarak" in r["html"], {k: r[k] for k in ("dup", "on", "p", "want")})
 
         print("Yatırım hedefi her yerde aynı")
         page.evaluate("j=>restoreFrom(new File([JSON.stringify(j)],'gy.json'))", SAMPLE); page.wait_for_timeout(300)

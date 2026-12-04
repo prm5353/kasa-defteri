@@ -586,7 +586,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v129';
+const APP_VER='v130';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -2803,7 +2803,7 @@ function groupedTx(){const g={};const out=[];S.tx.forEach(x=>{if(x.groupId){if(!
 let DUPUSED=new Set();
 function dupState(r){
   const type=r.kind==='gelir'?'gelir':'gider';const amt=r.kind==='iade'?-r.amount:r.amount;let st=null;
-  for(const x of groupedTx()){if(x.type!==type||Math.abs(x.amount-amt)>0.01)continue;const dd=Math.abs(daysBetween(x.date,r.date));if(dd>2)continue;const a=firstWord(x.merchant),b=firstWord(r.merchant);if(dd<=1&&(a===b||!a||!b)){if(DUPUSED.has(x.id)){st="similar";continue}DUPUSED.add(x.id);return 'dup'}st='similar'}
+  for(const x of groupedTx()){if(x.type!==type||Math.abs(x.amount-amt)>0.01)continue;const dd=Math.abs(daysBetween(x.date,r.date));if(dd>2)continue;const a=firstWord(x.merchant),b=firstWord(r.merchant);if(dd<=1&&(a===b||!a||!b)){if(DUPUSED.has(x.id)){st="similar";continue}DUPUSED.add(x.id);r._dupOf=x;return 'dup'}st='similar';r._simOf=r._simOf||x}
   return st;
 }
 const imgAccept=()=>sampleCaps?.images?.mediaTypes?.join(',')||'image/*';
@@ -2836,7 +2836,12 @@ function rowFromAI(r,src,isCard){
   const m=matchMerchant(r.merchant),ai=parseCat(r.category);const hp=holderPerson(r.holder);
   const row={merchant:String(r.merchant||'Bilinmeyen').trim(),amount:r2(amount),per:r2(per),no,date,inst,...extra,kind:r.income?(isCard?'iade':'gelir'):'gider',
     cat:m?catVal(m.category,m.sub):(ai?catVal(ai.category,ai.sub):catVal('Diğer','')),personId:hp||cardById(srcParse(src).cardId)?.holderId||ME,known:!!m,remember:!m,src,source:'Diğer'};
-  row.dup=dupState(row);row.on=row.dup!=='dup';return row;
+  row.dup=dupState(row);row.on=row.dup!=='dup';
+  /* daha önce eklenmişse: kayıttaki kişi ve kategori gösterilir (Fatih'in harcaması "benim" görünmesin) */
+  const ex=row._dupOf;delete row._dupOf;const sm=row._simOf;delete row._simOf;
+  if(ex){row.personId=ex.personId||ME;if(ex.category)row.cat=catVal(ex.category,ex.sub||'');row.known=true;row.remember=false;row.dupWho=row.personId}
+  else if(sm)row.simWho=sm.personId||ME;
+  return row;
 }
 /* parçalar arası tekrar: sadece önceki parçanın SONU ile bu parçanın BAŞI aynıysa o kadar satırı at. Aynı gün aynı yerde aynı tutarda birden çok işlem (ör. 8× ANPA 1.179,60) korunur. */
 function dedupeChunks(chunks){const key=r=>[r.date,r2(Math.abs(trAmount(r.amount))),firstWord(r.merchant)].join('|');const out=[];let prev=[];
@@ -2883,7 +2888,7 @@ function rvRow(r,i){
   const mine=r.personId===ME&&r.kind!=='gelir';const shown=r.inst>1?r.amount/r.inst:r.amount;
   return `<div class="rv ${r.personId!==ME?'oth':!r.known&&mine?'new':''} ${r.on?'':'off'}">
     <div class="h"><input class="cb" type="checkbox" id="rv_on_${i}" data-rv="${i}" data-f="on" ${r.on?'checked':''} aria-label="Dahil et"><div class="main">${esc(r.merchant)}</div><b class="amt ${r.kind!=='gider'?'plus':''}">${r.kind!=='gider'?'+':''}${TL2(shown)}</b></div>
-    ${r.dup==='dup'?'<div class="small" style="color:var(--warn);font-weight:600">Zaten eklenmiş, işaretini kaldırdım.</div>':r.dup==='similar'?'<div class="small" style="color:var(--warn);font-weight:600">Benzer bir kayıt var, kontrol et.</div>':''}
+    ${r.dup==='dup'?`<div class="small" style="color:var(--warn);font-weight:600">Zaten eklenmiş${r.dupWho&&r.dupWho!==ME?` · ${esc(personName(r.dupWho))} harcaması olarak`:r.dupWho===ME?' · senin harcaman olarak':''}, işaretini kaldırdım.</div>`:r.dup==='similar'?`<div class="small" style="color:var(--warn);font-weight:600">Benzer bir kayıt var${r.simWho&&r.simWho!==ME?` (${esc(personName(r.simWho))} harcaması)`:''}, kontrol et.</div>`:''}
     ${r.inst>1?`<div class="small" style="color:var(--accent);font-weight:600">Taksit ${(r.instDone||0)+1}/${r.inst} · aylık ${TL2(r.amount/r.inst)} · toplam ${TL2(r.amount)}${r.instDone?` · ${r.inst-r.instDone} taksit kaldı`:''}</div>`:''}
     <div class="two"><label class="mini">${r.inst>1?'Aylık taksit (₺)':'Tutar (₺)'}<input type="number" step="0.01" inputmode="decimal" id="rv_amt_${i}" data-rv="${i}" data-f="amount" value="${r2(r.inst>1?r.amount/r.inst:r.amount)}"></label><label class="mini">Tarih<input type="date" id="rv_date_${i}" data-rv="${i}" data-f="date" value="${r.date}"></label></div>
     <div class="two"><label class="mini">Kim harcadı<select id="rv_per_${i}" data-rv="${i}" data-f="personId">${personOpts(r.personId)}</select></label><label class="mini">Tür<select id="rv_kind_${i}" data-rv="${i}" data-f="kind">${opt('gider','Harcama',r.kind)}${opt('iade','İade',r.kind)}${opt('gelir','Gelir',r.kind)}</select></label></div>
