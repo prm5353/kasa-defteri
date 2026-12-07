@@ -1316,6 +1316,11 @@ def main():
         check("önceden silinmiş fondan kalan kayıt temizlenir", page.evaluate("!S.tx.some(t=>t.id==='orph1')"))
         page.evaluate("closeAll()")
 
+        print("Bankadaki dönem içi tutar: henüz düşmemiş taksit sayılmaz")
+        R = page.evaluate("""(()=>{const c=S.cards[0];const st=cardState(c);const pt=openPosted(st.open);return put({...c,bankCheck:{cut:st.open.cut,amount:pt,at:today()}}).then(()=>[pt,st.open.total])})()""")
+        page.wait_for_timeout(400)
+        check("bankadaki tutar = bugüne kadar düşenler → 'Banka ile tutuyor'", "Banka ile tutuyor" in page.evaluate("(()=>{const c=S.cards[0];return bankCmpLine0(c,cardState(c).open)})()"), R)
+
         print("Kesilmiş ekstre karşılaştırması: dönem kartın kesiminden")
         page.evaluate("j=>restoreFrom(new File([JSON.stringify(j)],'ke.json'))", SAMPLE); page.wait_for_timeout(300)
         page.click("[data-act=restoreok]"); page.wait_for_timeout(500)

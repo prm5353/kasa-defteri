@@ -659,7 +659,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v146';
+const APP_VER='v147';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1412,10 +1412,12 @@ function searchRow(x){
 }
 /* bankadaki dönem içi tutarla karşılaştırma */
 function formBankCmp(cardId){const c=cardById(cardId);const st=cardState(c);const bc=c.bankCheck&&c.bankCheck.cut===st.open.cut?c.bankCheck:null;
-  return head(`${esc(c.name)} · bankayla karşılaştır`)+`<form data-form="bankcmp"><input type="hidden" name="id" value="${c.id}"><p class="small muted" style="margin:0">Banka uygulamasında kartın <b>dönem içi harcama / dönem borcu</b> tutarını yaz. Uygulamadaki ${TL2(st.open.total)} ile karşılaştırırım.</p><label class="f">Bankadaki tutar (₺)<input id="bcAmt" name="amount" type="number" step="0.01" inputmode="decimal" value="${bc?bc.amount:''}" required></label><button class="btn" type="submit">Karşılaştır</button></form>`}
+  return head(`${esc(c.name)} · bankayla karşılaştır`)+`<form data-form="bankcmp"><input type="hidden" name="id" value="${c.id}"><p class="small muted" style="margin:0">Banka uygulamasında kartın <b>Dönem İçi</b> sekmesindeki harcamaların toplamını yaz (ödemeler hariç). Uygulamada bugüne kadar düşen ${TL2(openPosted(st.open))} ile karşılaştırırım; henüz düşmemiş taksitler sayılmaz.</p><p class="small muted">Bankanın gösterdiği "dönem borcu" farklı olabilir: ekstreden fazla ödeme yaptıysan banka fazlayı dönem içinden düşer.</p><label class="f">Bankadaki tutar (₺)<input id="bcAmt" name="amount" type="number" step="0.01" inputmode="decimal" value="${bc?bc.amount:''}" required></label><button class="btn" type="submit">Karşılaştır</button></form>`}
 function bankCmpLine(c,open){return bankCmpLine0(c,open)+`<button class="linkbtn" data-act="stmtcmp" data-id="${c.id}" data-per="open" style="text-align:left;display:block;margin-top:4px">Banka hareketleriyle satır satır karşılaştır (ekran görüntüsü) ›</button>`}
+/* bankanın Dönem İçi'nde bugün görünen = bugüne kadar düşen harcamalar (henüz düşmemiş taksitler hariç) */
+const openPosted=open=>{const t=today();return r2((open.items||[]).filter(p=>p.pdate<=t).reduce((a,p)=>a+p.pamount,0))};
 function bankCmpLine0(c,open){const bc=c.bankCheck&&c.bankCheck.cut===open.cut?c.bankCheck:null;if(!bc)return `<button class="linkbtn" data-act="bankcmp" data-id="${c.id}" style="text-align:left">Bankadaki tutarla karşılaştır</button>`;
-  const d=r2(bc.amount-open.total);return `<div class="small tap" data-act="bankcmp" data-id="${c.id}">${Math.abs(d)<1?'<span class="chip ok">Banka ile tutuyor</span>':`<span class="chip warn">Bankada ${TL2(bc.amount)} · fark ${TL2(Math.abs(d))} ${d>0?'eksik':'fazla'}</span>`} <span class="muted">${fmtD(bc.at)}</span></div>${Math.abs(d)>=1&&d>0?'<div class="small muted">Eksik harcama var: aynı ekran görüntülerini tekrar yükle; eklenmiş olanlar atlanır, sadece eksikler çıkar.</div>':''}`}
+  const d=r2(bc.amount-openPosted(open));return `<div class="small tap" data-act="bankcmp" data-id="${c.id}">${Math.abs(d)<1?'<span class="chip ok">Banka ile tutuyor</span>':`<span class="chip warn">Bankada ${TL2(bc.amount)} · fark ${TL2(Math.abs(d))} ${d>0?'eksik':'fazla'}</span>`} <span class="muted">${fmtD(bc.at)} · uygulamada bugüne kadar ${TL2(openPosted(open))}</span></div>${Math.abs(d)>=1&&d>0?'<div class="small muted">Eksik harcama var: aynı ekran görüntülerini tekrar yükle; eklenmiş olanlar atlanır, sadece eksikler çıkar.</div>':''}`}
 /* Gelen-Giden'deki her kalemin altında: tablodan kaldır / sil (takip tek yerden yapılsın) */
 function planItemSheet(k,id){planItemSheet0(k,id);const b=rmBox(k,id,planMonth);const sb=document.getElementById('sheetBody');if(b&&sb&&!sb.querySelector('.rmbox'))sb.insertAdjacentHTML('beforeend',b)}
 function rmBox(k,id,mk){const box=(btn,note)=>`<section class="sec rmbox" style="margin-top:14px">${btn}<p class="small muted" style="margin:6px 0 0">${note}</p></section>`;
