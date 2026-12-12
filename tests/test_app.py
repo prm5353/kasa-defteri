@@ -1180,7 +1180,7 @@ def main():
         R = page.evaluate("(()=>{const c=S.cards[0];const st=cardState(c);const cp=curPer(c,st);const it=stmt(c,cutFor(c,today())).items.filter(p=>p.pdate<=today());return [cp.tot,it.reduce((a,p)=>a+p.pamount,0),document.body.textContent.includes('Kartların dönem içi toplamı')&&document.body.textContent.includes('Benim harcadığım')&&!document.body.textContent.includes('ekstre + dönem içi')]})()")
         check("Kartlarım: dönem içi toplam = dönem içi listesi, başlık güncel dönem", abs(R[0]-R[1]) < 0.01 and R[2], R)
         row = page.evaluate("document.querySelector('.crow .amt').textContent")
-        check("kart satırında dönem içi toplam ve yanında benim harcadığım", "dönem içi" in row and "benim" in row, row)
+        check("kart satırında benim harcadığım büyük, dönem içi toplam küçük", "dönem içi toplam" in row and page.evaluate("!!document.querySelector('.crow .amt .mine')"), row)
         page.evaluate("saveTx([{id:'pp1',type:'gider',amount:450,date:today(),cardId:S.cards[0].id,personId:S.persons[0].id,category:'Market',sub:'',merchant:'Kişi harcaması deneme',ts:Date.now()}])"); page.wait_for_timeout(400)
         ok = page.evaluate("(()=>{const mk=today().slice(0,7);let x=null;for(const m of [mk,shiftMonth(mk,1),shiftMonth(mk,2)]){x=monthPlan(m).ins.find(i=>i.k==='person'&&!i.done&&i.pid===S.persons[0].id&&String(i.id).includes(S.cards[0].id));if(x){planMonth=m;break}}if(!x)return 'satır yok';closeAll();planItemSheet('person',x.id);const t=document.getElementById('sheetBody').textContent;return t.includes('Nerede ne harcadı')&&t.includes('Kişi harcaması deneme')})()")
         page.wait_for_timeout(200)
