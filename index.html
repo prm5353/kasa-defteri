@@ -664,7 +664,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v151';
+const APP_VER='v152';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1958,6 +1958,7 @@ function formManStmt(cardId,cut){const c=cardById(cardId);const s=stmt(c,cut);co
     <form data-form="manstmt" style="margin-top:12px"><input type="hidden" name="id" value="${c.id}"><input type="hidden" name="cut" value="${cut}">
       <label class="f">Bankanın kestiği ekstre tutarı (₺)<input name="amount" type="number" step="any" inputmode="decimal" required value="${s.manual!=null?s.manual:''}" placeholder="${r2(app)}"></label>
       <label class="f">Son ödeme tarihi<input name="due" type="date" value="${s.due}"></label>
+      ${S.persons.length?(()=>{const adj=S.tx.find(t=>t.cardId===c.id&&t.stmtAdj===cut);const noAdj=app-(adj?adj.amount:0);return `<label class="f">Uygulamada eksik kalan fark kimin? · girmediğin harcamalar<select name="adjp">${[[ME,'Benim'],...S.persons.map(p=>[p.id,p.name])].map(([v,l])=>opt(v,l,adj?.personId||c.holderId||ME)).join('')}</select></label><div class="small muted" style="margin:-4px 0 10px">Bankadaki tutar uygulamadakinden (${TL2(noAdj)}) fazlaysa fark bu kişinin payı olarak ekstreye eklenir; ör. birinin harcamalarını tek tek girmediysen onu seç.</div>`})():''}
       <p class="small muted" style="margin:0 0 8px">Bu tutar kesin borç olur ve Giden'de son ödeme gününde görünür. Uygulamadaki tutar <b>fazlaysa</b> fark sonraki ekstreye geçer (kesime yakın harcamalar). <b>Azsa</b> fark "Ekstre farkı" adıyla bu ekstreye eklenir; sonra doğru harcamayla değiştirebilirsin. Hiçbir harcama iki kez sayılmaz.</p>
       <button class="btn" type="submit">Kaydet</button>${s.manual!=null?`<button class="btn ghost" type="button" data-act="manstmtclr" data-id="${c.id}" data-cut="${cut}">Elle girilen tutarı kaldır</button>`:''}</form>`}
 /* satır satır girmeden, ekstre borcunu ya da dönem içi kullanımı toplam tutar olarak gir */
@@ -3872,10 +3873,10 @@ document.addEventListener('submit',async e=>{
       if(f.dataset.form==='catnew'){if(catEditMode||!catTarget)openCatPop(undefined,sb?m:undefined);else setCat(catVal(m,sb))}else{toast('Eklendi');setTimeout(()=>{settingsSheet();const d=[...document.querySelectorAll('.catedit')].find(x=>x.querySelector('summary span')?.textContent===m);if(d)d.open=true},150)}break}
     case 'manstmt':{const c=cardById(g('id'));const cut=g('cut');const v=r2(num(g('amount')));if(!(v>=0))return;const s0=stmt(c,cut);const due=g('due')||s0.due;
       const adjOld=S.tx.filter(t=>t.cardId===c.id&&t.stmtAdj===cut).map(t=>t.id);const appNoAdj=s0.appTotal-S.tx.filter(t=>t.cardId===c.id&&t.stmtAdj===cut).reduce((a,t)=>a+t.amount,0);
-      const add=[];if(v>appNoAdj+0.5)add.push({id:newId(),type:'gider',cardId:c.id,account:'',date:cut,amount:r2(v-appNoAdj),personId:ME,merchant:`Ekstre farkı (${fmtD(cut)})`,category:'Diğer',sub:'',stmtCut:cut,stmtAdj:cut,inst:1,via:'manuel',ts:Date.now()});
+      const add=[];if(v>appNoAdj+0.5)add.push({id:newId(),type:'gider',cardId:c.id,account:'',date:cut,amount:r2(v-appNoAdj),personId:g('adjp')||ME,merchant:g('adjp')&&g('adjp')!==ME?`${personName(g('adjp'))} · girilmeyen harcamalar (${fmtD(cut)} ekstresi)`:`Ekstre farkı (${fmtD(cut)})`,category:'Diğer',sub:'',stmtCut:cut,stmtAdj:cut,inst:1,via:'manuel',ts:Date.now()});
       await saveTx(add,adjOld);const ex=S.stmts.find(x=>x.cardId===c.id&&x.cut===cut);await put({...(ex||{}),id:ex?.id,k:'stmt',cardId:c.id,cut,due,checked:true,paid:!!ex?.paid,manualTotal:v});
       if(due!==s0.due){const cuts={...(c.cuts||{})};cuts[cut]=due;await put({...c,cuts})}
-      closeSheet();toast(v<appNoAdj-0.5?`Kaydedildi · ${TL(appNoAdj-v)} sonraki ekstreye geçti`:v>appNoAdj+0.5?`Kaydedildi · ${TL(v-appNoAdj)} ekstre farkı eklendi`:'Kaydedildi · uygulama ile tutuyor');break}
+      closeSheet();toast(v<appNoAdj-0.5?`Kaydedildi · ${TL(appNoAdj-v)} sonraki ekstreye geçti`:v>appNoAdj+0.5?`Kaydedildi · ${TL(v-appNoAdj)} ${g('adjp')&&g('adjp')!==ME?personName(g('adjp'))+' payı olarak':'ekstre farkı'} eklendi`:'Kaydedildi · uygulama ile tutuyor');break}
     case 'lump':{const c=cardById(g('id'));const mode=g('mode');let cut,date;
       if(mode==='stmt'){cut=g('cut');const due=g('due');if(!cut||!due){toast('Tarihleri gir');return}date=cut;const cuts={};Object.entries(c.cuts||{}).forEach(([k,v])=>{if(k<cut&&k.slice(0,7)!==cut.slice(0,7))cuts[k]=v});cuts[cut]=due;await put({...c,cuts,cutDay:parse(cut).getDate(),dueDay:parse(due).getDate()});c.cuts=cuts;c.cutDay=parse(cut).getDate();c.dueDay=parse(due).getDate()}
       else{const st=cardState(c);cut=st&&!st.noDays?st.open.cut:'';date=today()}

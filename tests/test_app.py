@@ -1352,6 +1352,13 @@ def main():
         check("Bütçem: grup kartında 'harcanan / sınır' ve parçalar", "Keyif" in sb and "12.500 ₺ / 15.000 ₺" in sb.replace("\u00a0"," ") and "Gezi test › Yemek" in sb, sb[:400])
         page.evaluate("closeAll()")
 
+        print("Ekstre farkı bir kişinin payı")
+        R = page.evaluate("""(()=>{const c=S.cards[0];const st=cardState(c);const cut=st.last.cut;const s=stmt(c,cut);closeAll();openSheet(formManStmt(c.id,cut));return [cut,s.appTotal,(s.by[S.persons[0].id]||0)]})()""")
+        page.fill("#sheetBody form[data-form=manstmt] input[name=amount]", str(R[1] + 5000)); page.select_option("#sheetBody select[name=adjp]", page.evaluate("S.persons[0].id"))
+        page.click("#sheetBody form[data-form=manstmt] button[type=submit]"); page.wait_for_timeout(700)
+        R2 = page.evaluate("cut=>{const c=S.cards[0];const s=stmt(c,cut);const t=S.tx.find(x=>x.cardId===c.id&&x.stmtAdj===cut);return [s.total,(s.by[S.persons[0].id]||0),t&&t.personId===S.persons[0].id,t&&t.merchant]}", R[0])
+        check("bankadaki fazla tutar seçilen kişinin payı olarak ekstreye eklenir", abs(R2[0] - (R[1] + 5000)) < 0.01 and abs(R2[1] - R[2] - 5000) < 0.01 and R2[2], R2)
+
         print("Kesilmiş ekstre karşılaştırması: dönem kartın kesiminden")
         page.evaluate("j=>restoreFrom(new File([JSON.stringify(j)],'ke.json'))", SAMPLE); page.wait_for_timeout(300)
         page.click("[data-act=restoreok]"); page.wait_for_timeout(500)
