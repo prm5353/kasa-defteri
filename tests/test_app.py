@@ -1156,7 +1156,11 @@ def main():
         sb = page.evaluate("document.getElementById('sheetBody').textContent")
         check("karta dokununca dönem içi harcamalar açık listede", "Dönem içi harcamalar" in sb and page.evaluate("[...document.querySelectorAll('#sheetBody details[open]')].some(d=>d.textContent.includes('Dönem içi deneme'))"))
         check("eski ekstreler listesi var", "Eski ekstreler" in sb)
-        page.evaluate("document.querySelectorAll('#sheetBody details').forEach(d=>d.open=true)")
+        check("kart ekranında bankadaki gibi sekmeler", all(page.evaluate("[...document.querySelectorAll('#sheetBody .ctabs button')].map(b=>b.textContent)").count(x) == 1 for x in ("Dönem içi", "Son ekstre", "Eski ekstreler")))
+        page.click("#sheetBody .ctabs button[data-v=last]"); page.wait_for_timeout(200)
+        sb2 = page.evaluate("document.querySelector('#sheetBody .ctbody').textContent")
+        check("'Son ekstre' sekmesinde kesilen ekstre ve harcamaları", "Kesilen ekstre" in sb2 and "ekstresindeki harcamalar" in sb2, sb2[:200])
+        page.click("#sheetBody .ctabs button[data-v=old]"); page.wait_for_timeout(200)
         page.locator("#sheetBody [data-act=stmtview]").last.click(); page.wait_for_timeout(200)
         check("eski ekstreye dokununca o ekstrenin harcamaları", "Eski ekstre deneme" in page.evaluate("document.getElementById('sheetBody').textContent"))
         page.evaluate("closeAll()")
@@ -1167,7 +1171,7 @@ def main():
         cn = page.evaluate("cutFor(S.cards[0],today())")
         check("her taksit kendi döneminde ayın 17'sinde", [x[0][8:] for x in P] == ["17","17","17"] and len(set(x[1] for x in P)) == 3, P)
         last = P[-1]
-        page.evaluate("closeAll();openSheet(head('k')+cardBlock(S.cards[0],cardState(S.cards[0])))"); page.wait_for_timeout(200)
+        page.evaluate("closeAll();cardTab={};openSheet(head('k')+cardBlock(S.cards[0],cardState(S.cards[0])))"); page.wait_for_timeout(200)
         sb = page.evaluate("document.getElementById('sheetBody').textContent")
         if last[1] == cn and last[0] > "2026-11-10":
             check("dönem içinde henüz düşmemiş taksit ayrı gösterilir", "Bu dönem düşecek taksitler" in sb, sb[:300])
