@@ -665,7 +665,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v153';
+const APP_VER='v154';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -722,6 +722,7 @@ function accBalance(a){
   const td=today();
   S.tx.forEach(t=>{
     if((t.ts||0)<=at)return;if(t.date>td)return;/* ileri tarihli: o gün gelene kadar bakiyeye dokunmaz */const amt=t.amount||0;
+    if(t.type==='doviz'){if(t.account===a.name)b+=t.dir==='sell'?amt:-amt;return}if(t.ccy&&t.ccy!=='TRY')return;
     if(mine(t.account)&&!t.cardId){if(t.type==='gelir'||t.type==='tahsilat')b+=amt;else if(t.type==='gider'||t.type==='verdim'||t.type==='transfer'||t.type==='odeme')b-=amt}
     if(t.type==='transfer'&&!t.toCardId&&(t.toAccount===a.name||(cashA&&!t.toAccount)))b+=amt;
   });
@@ -1082,7 +1083,7 @@ function goalSec(){const R=goalRows(6);if(!R)return '';const c=R[5];const mx=Mat
     <div style="display:flex;gap:6px;align-items:flex-end;height:80px">${R.map(r=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%;justify-content:flex-end"><div style="position:relative;width:100%;height:60px;display:flex;align-items:flex-end"><div style="position:absolute;left:0;right:0;bottom:${r.target/mx*60}px;border-top:2px dashed var(--muted)"></div><div style="width:100%;border-radius:4px;background:${r.got>=r.target&&r.target>0?'var(--plus)':'var(--gold)'};height:${Math.max(2,r.got/mx*60)}px"></div></div><span style="font-size:10px" class="muted">${monthLabel(r.mk).slice(0,3)}</span></div>`).join('')}</div>
     <div class="small muted">Çubuk: o ay aldığın birikimlerin alış tutarı · kesikli çizgi: hedef. Alış tarihi ve tutarı girilen varlıklar sayılır.</div></section>`}
 /* net varlık: hesaplar + birikim + alacaklar − kart borçları − borçlar */
-function netWorth(){const P=S.prices||{};const cash=cashNow();const inv=invTotal()+fundsTotal()+invAccs().reduce((s,a)=>s+accBalance(a),0),prop=S.assets.filter(a=>isProp(a)&&!a.notMine).reduce((a,x)=>a+aVal(x,P),0);const assets=inv+prop;
+function netWorth(){const P=S.prices||{};const cash=cashNow();const inv=invTotal()+fundsTotal()+invAccs().reduce((s,a)=>s+invAccVal(a),0),prop=S.assets.filter(a=>isProp(a)&&!a.notMine).reduce((a,x)=>a+aVal(x,P),0);const assets=inv+prop;
   const cardOwed=owedByDue().reduce((a,o)=>a+o.left,0),debtOwed=S.debts.filter(d=>!d.paid&&d.dir==='alacak'&&!d.notMine).reduce((a,d)=>a+debtTL(d),0);const LT=ledgerTotals();const instOwed=LT.aR.reduce((a,r)=>a+(recProgress(r).left||0),0)+LT.plans.reduce((a,pl)=>a+planStatus(pl).remaining,0),instDebt=LT.bR.reduce((a,r)=>a+(recProgress(r).left||0),0);const owed=cardOwed+debtOwed+instOwed;
   const cards=S.cards.reduce((a,c)=>a+Math.max(0,cardState(c)?.debt||0),0);const debts=S.debts.filter(d=>!d.paid&&d.dir!=='alacak'&&!d.notMine).reduce((a,d)=>a+debtTL(d),0)+instDebt;
   /* gösterim: kart borcunun sadece benim payı; kişilerin karttaki payı borçtan düşülür (kart ödenmişse kalan kısmı alacak olur). Toplam aynı */
@@ -1702,8 +1703,8 @@ function viewHome(){
     ['alerts','Uyarılar',alertsBtn()],
     ['param','Banka hesaplarım',foldSec('acc','Banka hesaplarım',TL(cash),`${accs.length?accRows(accs):'<div class="empty">Hesap yok.</div>'}
     <div class="btnrow" style="margin-top:8px">${accs.length>1?'<button class="btn sm" data-act="transfer">⇄ Hesaplar arası transfer</button>':''}<button class="btn sm ghost" data-act="newacc">+ Hesap ekle</button></div>`)],
-    ['fon','Fonlarım',(()=>{const IA=invAccs();const iaT=IA.reduce((s,a)=>s+accBalance(a),0);const ttl=IA.length?'Fonlarım ve yatırım hesaplarım':'Fonlarım';
-      return foldSec('fund',ttl,F.length||IA.length?TL(fundsTotal()+iaT):null,IA.map(a=>`<div class="row tap" data-act="account" data-id="${a.id}"><span class="fcode">YTR</span><div class="main"><div class="t">${esc(a.name)}</div><div class="s">yatırım hesabı · kullanılabilir paraya sayılmaz</div></div><div class="amt">${TL(accBalance(a))}</div>${chev}</div>`).join('')+fundsBody())})()],
+    ['fon','Fonlarım',(()=>{const IA=invAccs();const iaT=IA.reduce((s,a)=>s+invAccVal(a),0);const ttl=IA.length?'Fonlarım ve yatırım hesaplarım':'Fonlarım';
+      return foldSec('fund',ttl,F.length||IA.length?TL(fundsTotal()+iaT):null,IA.map(a=>`<div class="row tap" data-act="account" data-id="${a.id}"><span class="fcode">YTR</span><div class="main"><div class="t">${esc(a.name)}</div><div class="s">${['TRY','USD','EUR'].map(c=>{const v=c==='TRY'?accBalance(a):invFx(a,c);return Math.abs(v)>0.005||c==='TRY'?fxFmt(v,c):''}).filter(Boolean).join(' · ')} · kullanılabilir paraya sayılmaz</div></div><div class="amt">${TL(invAccVal(a))}</div>${chev}</div>`).join('')+fundsBody())})()],
     ['nw','Net varlık',`  ${nwSec()}`],
     ['assets','Yatırımlarım',`  <section class="sec tap" data-act="assets"><h2>Yatırımlarım<span class="sp"></span><span class="sum" style="color:var(--gold)">${TL(assetVal)}</span>${chev}</h2><div class="small muted">${myInv().length||hasBes()?invSummary():'Altın, döviz, hisse, kripto, BES… ne biriktiriyorsan ekle'}</div></section>`],
     ['ledger','Alacak ve borç defteri',`  <section class="sec tap" data-act="ledger"><h2>Alacak ve borç defteri<span class="sp"></span>${chev}</h2><div class="small muted">${(()=>{const L=ledgerTotals();return L.A>0.5||L.B>0.5?`Alacak <b style="color:var(--plus)">${TL(L.A)}</b> · Borç <b>${TL(L.B)}</b>`:'Kime borç verdin, kime borçlusun'})()}</div></section>`]
@@ -1778,8 +1779,18 @@ function accGroupSheet(gname){const g=S.accounts.filter(a=>a.group===gname).map(
 /* hesap hareketleri: dokunulan hesabın ay ay hareketleri, hesabın gözünden giriş/çıkış ve her satırdan sonra kalan bakiye */
 let ACCM={};
 function accMoves(a){const m=n=>n===a.name||(isCashAcc(a)&&!n);
-  return txAll().filter(t=>(m(t.account)&&!t.cardId&&t.type!=='duzeltme')||(t.type==='transfer'&&!t.toCardId&&m(t.toAccount)));}
-function accSign(t,a){const m=n=>n===a.name||(isCashAcc(a)&&!n);if(t.type==='transfer'&&!t.toCardId&&m(t.toAccount))return 1;return (t.type==='gelir'||t.type==='tahsilat')?1:-1}
+  return txAll().filter(t=>!(t.ccy&&t.ccy!=='TRY')).filter(t=>(m(t.account)&&!t.cardId&&t.type!=='duzeltme')||(t.type==='transfer'&&!t.toCardId&&m(t.toAccount)));}
+function accSign(t,a){const m=n=>n===a.name||(isCashAcc(a)&&!n);if(t.type==='doviz')return t.dir==='sell'?1:-1;if(t.type==='transfer'&&!t.toCardId&&m(t.toAccount))return 1;return (t.type==='gelir'||t.type==='tahsilat')?1:-1}
+function formFxConv(a,t){t=t||{};const dir=t.dir||'buy',c=t.ccy||'EUR';
+  return head('Döviz çevir · '+esc(a.name))+`<form data-form="fxconv"><input type="hidden" name="acc" value="${a.id}"><input type="hidden" name="id" value="${esc(t.id||'')}">
+    <div class="two"><label class="f">Ne yaptın<select name="dir">${opt('buy','TL verdim, döviz aldım',dir)}${opt('sell','Döviz verdim, TL aldım',dir)}</select></label><label class="f">Döviz<select name="ccy">${opt('EUR','Euro (€)',c)}${opt('USD','Dolar ($)',c)}</select></label></div>
+    <div class="two"><label class="f">TL tutarı (₺)<input id="fxTL" name="tl" type="number" step="0.01" inputmode="decimal" required value="${t.amount||''}"></label><label class="f">Döviz tutarı<input id="fxAmt" name="fx" type="number" step="0.01" inputmode="decimal" required value="${t.fxAmt||''}"></label></div>
+    <div class="small muted" id="fxRate" style="margin:-4px 0 8px">Kur: —</div>
+    <label class="f">Tarih<input type="date" name="date" value="${t.date||today()}"></label>
+    <p class="small muted" style="margin:0 0 8px">${esc(a.name)} içindeki TL ile döviz arasında çevirme. Kullanılabilir paranı etkilemez; aracı kurumdaki tutarları yaz.</p>
+    <button class="btn" type="submit">Kaydet</button>${t.id?`<button class="btn danger" type="button" style="width:100%;margin-top:8px" data-act="fxdel" data-id="${t.id}" data-acc="${a.id}">Sil</button>`:''}</form>`}
+document.addEventListener('change',e=>{const t=e.target;if(!t)return;if(t.id==='aPayAcc'||t.id==='sellAcc'){const iv=isInvAcc(S.accounts.find(x=>x.name===t.value));const ids=t.id==='aPayAcc'?['aPayCcyBox','aPayCcyNote']:['sellCcyBox','sellCcyNote'];ids.forEach(i=>{const b=document.getElementById(i);if(b)b.hidden=!iv})}});
+document.addEventListener('input',e=>{const t=e.target;if(t&&(t.id==='fxTL'||t.id==='fxAmt')){const a=num(document.getElementById('fxTL')?.value),b=num(document.getElementById('fxAmt')?.value);const o=document.getElementById('fxRate');if(o)o.textContent=a>0&&b>0?`Kur: 1 = ${nf2.format(a/b)} ₺`:'Kur: —'}});
 function accountSheet(id,mk){
   const a=S.accounts.find(x=>x.id===id);if(!a)return;shReg('acc:'+id,()=>accountSheet(id));mk=mk||ACCM[id]||today().slice(0,7);ACCM[id]=mk;const b=accBalance(a);const at=a.balanceAt||0;
   const all=accMoves(a);
@@ -1792,12 +1803,17 @@ function accountSheet(id,mk){
     const sub=[fmtD(t.date),t.type==='transfer'?'transfer':t.type==='gelir'?(t.source||'gelir'):t.type==='tahsilat'?'tahsilat':catLabel(t.category,t.sub)].filter(Boolean).map(esc).join(' · ');
     return `<div class="row tap${pd?' pendrow':''}" data-act="${pd?'pendtx':'edittx'}" data-id="${t.id}"><div class="main"><div class="t">${esc(ttl)}</div><div class="s">${pd?'<span class="chip warn">onay bekliyor</span> ':''}${sub}${(t.ts||0)<=at&&!pd?' · <span class="muted">bakiye girişinden önce</span>':''}</div></div><div class="amt ${sg>0?'plus':''}">${sg>0?'+':'−'}${TL(t.amount)}${run[t.id]!=null?`<small>kalan ${run[t.id]<0?'−':''}${TL(Math.abs(run[t.id]))}</small>`:''}</div></div>`};
   const cur=today().slice(0,7);
-  openSheet(head(esc(a.name))+`<section class="sec"><div class="eyebrow">${[a.bank,accTypeLbl(a.atype)].filter(Boolean).map(esc).join(' · ')||'Güncel bakiye'}</div><div class="total">${TL(b)}</div>${!a.balanceAt?'<div class="small muted">Başlangıç bakiyesi girilmedi; sadece girdiğin hareketler toplandı. Aşağıdaki "Bakiyeyi güncelle"den bankadaki bakiyeyi yaz.</div>':''}
+  const IV=isInvAcc(a);const fxList=IV?txAll().filter(t=>t.account===a.name&&(t.type==='doviz'||(t.ccy&&t.ccy!=='TRY'))).sort((p,q)=>q.date.localeCompare(p.date)||(q.ts||0)-(p.ts||0)):[];
+  openSheet(head(esc(a.name))+`<section class="sec"><div class="eyebrow">${[a.bank,accTypeLbl(a.atype)].filter(Boolean).map(esc).join(' · ')||'Güncel bakiye'}</div>${IV?`<div class="total">${TL(invAccVal(a))}</div><div class="small muted">toplam nakit, güncel kurla TL karşılığı</div>
+      <div class="kv" style="margin-top:8px"><span class="k">Türk lirası</span><b>${TL(b)}</b>${['USD','EUR'].map(c=>{const v=invFx(a,c);return `<span class="k">${CURS[c][0]} <span class="small muted">≈ ${TL(v*curRate(c))}</span></span><b>${fxFmt(v,c)}</b>`}).join('')}</div>
+      <div class="btnrow" style="margin-top:8px"><button class="btn sm" data-act="fxconv" data-id="${a.id}">⇄ Döviz çevir</button></div>`:`<div class="total">${TL(b)}</div>`}${!a.balanceAt?'<div class="small muted">Başlangıç bakiyesi girilmedi; sadece girdiğin hareketler toplandı. Aşağıdaki "Bakiyeyi güncelle"den bankadaki bakiyeyi yaz.</div>':''}
     ${S.accounts.length>1?`<button class="btn ghost sm" style="margin-top:8px" data-act="transfer" data-from="${esc(a.name)}">⇄ Bu hesaptan transfer</button>`:''}</section>
     <section class="sec" style="margin-top:12px"><div class="monnav"><button class="x" data-act="accm" data-id="${a.id}" data-v="${shiftMonth(mk,-1)}" aria-label="Önceki ay">‹</button><h2 style="margin:0;flex:1;text-align:center">${monthLabel(mk)} hareketleri</h2><button class="x" data-act="accm" data-id="${a.id}" data-v="${shiftMonth(mk,1)}" ${mk>=cur?'disabled':''} aria-label="Sonraki ay">›</button></div>
       <div class="sumline" style="margin-top:8px"><span>Giren</span><b class="plus">+${TL(inT)}</b></div><div class="sumline"><span>Çıkan</span><b>−${TL(outT)}</b></div>
       ${pend.length?`<div class="eyebrow" style="margin-top:10px">Onay bekleyenler · bakiyeye eklenmedi</div>${pend.map(row).join('')}`:''}
       ${done.length?done.map(row).join(''):(pend.length?'':'<div class="empty">Bu ay bu hesapta hareket yok.</div>')}</section>
+    ${IV&&fxList.length?`<section class="sec" style="margin-top:12px"><h2>Döviz hareketleri</h2>${fxList.map(t=>{const sg=t.type==='doviz'?(t.dir==='sell'?-1:1):(t.type==='gelir'||t.type==='tahsilat'?1:-1);const amt=t.type==='doviz'?num(t.fxAmt):num(t.amount);
+      return `<div class="row tap" data-act="${t.type==='doviz'?'fxedit':'edittx'}" data-id="${t.id}"><div class="main"><div class="t">${t.type==='doviz'?(t.dir==='sell'?`${CURS[t.ccy][0]} → TL`:`TL → ${CURS[t.ccy][0]}`):esc(t.merchant||'')}</div><div class="s">${fmtD(t.date)}${t.type==='doviz'?` · ${TL(t.amount)} · kur ${nf2.format(t.amount/num(t.fxAmt))}`:''}</div></div><div class="amt ${sg>0?'plus':''}">${sg>0?'+':'−'}${fxFmt(amt,t.ccy)}</div></div>`}).join('')}</section>`:''}
     <details class="sec" style="margin-top:12px"><summary><h2>Bakiyeyi güncelle</h2></summary>${a.balanceAt>1?`<div class="small muted">${fmtDY(ymd(new Date(a.balanceAt)))} tarihinde ${TL(a.balance)} girdin; sonraki hareketler eklendi.</div>`:''}
     <form data-form="accbal" style="margin-top:8px"><input type="hidden" name="id" value="${a.id}"><div class="two"><label class="f">Bankadaki bakiye (₺)<input id="abVal" name="balance" type="number" step="0.01" inputmode="decimal" value="${a.balanceAt?r2(b):''}" required></label><div style="display:flex;align-items:flex-end"><button class="btn" type="submit" style="width:100%">Güncelle</button></div></div></form></details>
     <details class="sec" style="margin-top:12px"><summary><h2>Hesap ayarları</h2></summary>
@@ -1819,6 +1835,10 @@ const isInvAcc=a=>a&&a.atype==='yatirim';
 const invAccs=()=>S.accounts.filter(isInvAcc);
 const plainAccs=()=>S.accounts.filter(a=>!isFund(a)&&!isInvAcc(a));
 const xferAccs=()=>S.accounts.filter(a=>!isFund(a));
+/* yatırım hesabında dolar/euro nakit: döviz çevirme (type 'doviz', dir buy: TL→döviz, sell: döviz→TL, fxAmt) ve o para biriminden yapılan alış/satış (ccy) */
+function invFx(a,c){const t=today();let v=num(a.fxOpen?.[c]);S.tx.forEach(x=>{if(x.date>t||x.account!==a.name||x.cardId)return;if(x.type==='doviz'){if(x.ccy===c)v+=x.dir==='sell'?-num(x.fxAmt):num(x.fxAmt)}else if(x.ccy===c){if(x.type==='gelir'||x.type==='tahsilat')v+=num(x.amount);else if(['gider','odeme','transfer','verdim'].includes(x.type))v-=num(x.amount)}});return r2(v)}
+const invAccVal=a=>accBalance(a)+invFx(a,'USD')*curRate('USD')+invFx(a,'EUR')*curRate('EUR');
+const fxFmt=(v,c)=>`${c==='USD'?'$':c==='EUR'?'€':'₺'}${nf2.format(v)}`;
 const fundsTotal=()=>fundAccs().reduce((s,a)=>s+accBalance(a),0);
 const linkedOf=f=>S.accounts.find(a=>a.id===f.linkAcc);
 /* fon alım/satımı: hesaplar arası transfer kaydı (vadesiz → fon = alış, fon → vadesiz = satış) + fund/fundId/units/uprice. Para kendiliğinden aktarılmaz; sen bankadan yapıp burada kaydedersin. */
@@ -2189,7 +2209,8 @@ function budgetSec(mk){const L=budgetUse(mk).filter(b=>!nonSpend(b.category)&&!g
     ${L.map(b=>`<div class="grpr" style="padding:6px 0"><span>${esc(b.category)}</span>${useLine(b.spent,b.limit,false)}</div>`).join('')}</section>`}
 function kpiMonth(mk){const inM=d=>d&&d.slice(0,7)===mk;const inc=incA(mk),cons=mineTotal(mk);
   const cardSp=livePortions().filter(p=>p.cardId&&p.personId===ME&&inM(p.pdate)).reduce((a,p)=>a+p.pamount,0);
-  const out=S.tx.filter(x=>inM(x.date)&&x.date<=today()&&!x.cardId&&(['gider','verdim','odeme'].includes(x.type)||(x.type==='transfer'&&x.toCardId))).reduce((a,x)=>a+x.amount,0);
+  const ia=new Set(S.accounts.filter(a=>isInvAcc(a)||isFund(a)).map(a=>a.name));
+  const out=S.tx.filter(x=>inM(x.date)&&x.date<=today()&&!x.cardId&&!ia.has(x.account)&&!(x.ccy&&x.ccy!=='TRY')&&(['gider','verdim','odeme'].includes(x.type)||(x.type==='transfer'&&x.toCardId))).reduce((a,x)=>a+x.amount,0);
   return {inc,cons,cardSp,out,sav:inc-cons,rate:inc>0?(inc-cons)/inc*100:null}}
 function kpiSec(mk,isCur){const K=kpiMonth(mk);const pv=kpiMonth(shiftMonth(mk,-1));const ks=[1,2,3].map(i=>kpiMonth(shiftMonth(mk,-i))).filter(o=>o.inc>0||o.cons>0);
   const av=f=>ks.length?ks.reduce((a,o)=>a+(o[f]||0),0)/ks.length:null;
@@ -3032,7 +3053,8 @@ function formAsset(a){a=a||{type:'gram'};const gr=a._goal?S.recs.find(r=>r.id===
     <label class="f" id="aUpBox" ${isCust(a.type)?'':'hidden'}><span id="aUpLbl">Bugünkü birim fiyatı (${CURS[custOf(a.type)?.cur||'TRY']?.[1]||'₺'})</span><input name="uprice" type="number" step="any" inputmode="decimal" value="${a.uprice||''}"></label>
     ${(()=>{const bt=a.id?S.tx.find(t=>t.assetId===a.id&&t.assetBuy):null;const acc=bt?bt.account||'':a.id?'__none':(a._acc||S.accounts[0]?.name||'');
       return `<section class="sec" id="aCostBox" ${a.type==='bes'?'hidden':''} style="margin:4px 0 10px;padding:12px"><div class="two"><label class="f">Ödediğim toplam (₺)<input name="costTL" type="number" step="0.01" inputmode="decimal" value="${bt?bt.amount:(a.costTL||'')}" placeholder="ör. 45000"></label><label class="f">Alış tarihi<input type="date" name="buyDate" value="${bt?.date||a.buyDate||today()}"></label></div>
-      <label class="f">Parayı hangi hesaptan ödedin<select name="payAcc">${opt('__none','Hesaptan çıkmadı / eskiden aldım',acc)}${accOpts(acc)}</select></label>
+      <label class="f">Parayı hangi hesaptan ödedin<select name="payAcc" id="aPayAcc">${opt('__none','Hesaptan çıkmadı / eskiden aldım',acc)}${accOpts(acc)}</select></label>
+      ${invAccs().length?(()=>{const pc=bt?.ccy||a.payCcy||(isCust(a.type)?custOf(a.type)?.cur:'')||'TRY';return `<label class="f" id="aPayCcyBox" ${isInvAcc(S.accounts.find(x=>x.name===acc))?'':'hidden'}>Hangi paradan ödendi<select name="payCcy">${opt('TRY','Türk lirası (₺)',pc)}${opt('USD','Dolar ($)',pc)}${opt('EUR','Euro (€)',pc)}</select></label><div class="small muted" id="aPayCcyNote" ${isInvAcc(S.accounts.find(x=>x.name===acc))?'':'hidden'} style="margin:-4px 0 8px">Dolar ya da euro seçersen "Ödediğim toplam"a o para biriminde yaz; aracı kurumdaki döviz nakdinden düşer, maliyet bugünkü kurla TL'ye çevrilir.</div>`})():''}
       ${(()=>{if(a._goal||a.type==='esya')return '';const mk=(bt?.date||a.buyDate||today()).slice(0,7);const gs=S.recs.filter(r=>r.dir==='hedef'&&recOcc(r,mk));if(!gs.length)return '';const cur=a.noGoal?'no':(bt?.recId||'');
         return `<label class="f">Yatırım hedefime say<select name="goalRec">${opt('',`Evet, ${monthLabel(mk)} hedefime sayılsın`,cur)}${gs.length>1?gs.map(r=>opt(r.id,`${r.name} hedefine say`,cur)).join(''):''}${opt('no','Hayır, hedefe sayma',cur)}</select></label><div class="small muted" style="margin:-4px 0 8px">Alış tarihi hangi aydaysa o ayın hedefine sayılır; Gelen-Giden'deki hedef satırı ve Yatırımlar'daki hedef aynı tutarı gösterir.</div>`})()}
       <div class="small muted">Hesap seçersen tutar o hesaptan otomatik düşer. Harcama sayılmaz; para varlığa dönüştüğü için net varlığın değişmez.</div></section>`})()}
@@ -3050,7 +3072,8 @@ function sellSheet(a){const P=S.prices||{};const v=aVal(a,P);const unit=a.type==
   openSheet(head(`${esc(assetLbl(a))} · ${a.type==='esya'?'sat':'boz / sat'}`)+`<form data-form="assetsell"><input type="hidden" name="id" value="${a.id}">
     <section class="sec" style="margin-bottom:10px"><div class="eyebrow">Elindeki</div><div class="total">${a.type==='esya'?TL(v):`${nfq.format(a.qty)} ${esc(ASSET_TYPES[a.type]||'')}`}</div><div class="small muted">${a.type==='esya'?'girdiğin tahmini değer':`güncel değeri ≈ ${TL(v)}`}${a.costTL>0?` · alış ${TL(a.costTL)}`:''}</div></section>
     <div class="two">${a.type==='esya'?`<input type="hidden" name="qty" value="${a.qty||1}">`:`<label class="f">Ne kadarını bozdurdun<input id="sellQty" name="qty" type="number" step="any" inputmode="decimal" value="${a.qty}" data-unit="${unit}" data-max="${a.qty}" required></label>`}<label class="f">Eline geçen (₺)<input id="sellTL" name="amount" type="number" step="0.01" inputmode="decimal" value="${r2(v)||''}" required></label></div>
-    <div class="two"><label class="f">Para hangi hesaba geçti<select name="account">${accOpts(S.accounts[0]?.name||'')}</select></label><label class="f">Tarih<input type="date" name="date" value="${today()}"></label></div>
+    <div class="two"><label class="f">Para hangi hesaba geçti<select name="account" id="sellAcc">${accOpts(S.accounts[0]?.name||'')}</select></label><label class="f">Tarih<input type="date" name="date" value="${today()}"></label></div>
+    ${invAccs().length?`<label class="f" id="sellCcyBox" hidden>Hangi para olarak geçti<select name="ccy">${['TRY','USD','EUR'].map(c=>opt(c,CURS[c][0]+' ('+CURS[c][1]+')',isCust(a.type)?custOf(a.type)?.cur||'TRY':'TRY')).join('')}</select></label><div class="small muted" id="sellCcyNote" hidden style="margin:-4px 0 8px">Dolar ya da euro seçersen "Eline geçen"e o para biriminde yaz; aracı kurumdaki döviz nakdine eklenir.</div>`:''}
     <p class="small muted" style="margin:0 0 8px">Para seçtiğin hesaba eklenir; gelir sayılmaz (varlık paraya döndü). ${a.type==='esya'?'Mal listenden çıkar.':'Hepsini bozdurursan varlık listeden çıkar, bir kısmını bozdurursan kalan miktar ve maliyeti güncellenir.'}</p>
     <button class="btn" type="submit">Kaydet</button></form>`)}
 /* bağlı hareketi olmayan eski varlık: alış parasının çıktığı olası hareketler (altın/döviz adı geçen ya da tutarı maliyetle aynı, son 120 gün) */
@@ -3456,6 +3479,9 @@ document.addEventListener('click',async e=>{
     case 'restoreundo':if(armed(el,'Şimdiki kayıtlar onunla değişir. Tekrar dokun'))await restoreUndo();break;
     case 'backupcsv':case 'backupjson':await backup(a==='backupcsv'?'csv':'json');break;
     case 'account':accountSheet(id);break;
+    case 'fxconv':{const a=S.accounts.find(x=>x.id===id);if(a)openSheet(formFxConv(a));break}
+    case 'fxedit':{const t=S.tx.find(x=>x.id===id);const a=t&&S.accounts.find(x=>x.name===t.account);if(a)openSheet(formFxConv(a,t));break}
+    case 'fxdel':{if(armed(el,'Silinir. Tekrar dokun')){await saveTx([],[id]);toast('Silindi');setTimeout(()=>accountSheet(el.dataset.acc),250)}break}
     case 'accm':accountSheet(id,el.dataset.v);break;
     case 'accgroup':accGroupSheet(id);break;
     case 'cashsheet':cashSheet();break;
@@ -3853,15 +3879,20 @@ document.addEventListener('submit',async e=>{
     case 'custprice':{const t=g('t');const ups=[...f.querySelectorAll('input[data-sym]')].map(i=>[i.dataset.sym,num(i.value)]).filter(([,v])=>v>0);
       const L=S.assets.filter(a=>a.type===t).map(a=>{const u=ups.find(([n])=>n===(a.name||''));return u&&u[1]!==a.uprice?{...a,uprice:u[1],upAt:today()}:null}).filter(Boolean);
       for(const a of L)await put(a);closeSheet();toast(L.length?'Fiyatlar güncellendi':'Değişiklik yok');break}
+    case 'fxconv':{const a=S.accounts.find(x=>x.id===g('acc'));const tl=r2(num(g('tl'))),fx=r2(num(g('fx')));if(!a||!(tl>0)||!(fx>0)){toast('TL ve döviz tutarını yaz');return}const c=g('ccy'),dir=g('dir');
+      const ex=S.tx.find(x=>x.id===g('id'));await saveTx([{...(ex||{}),id:ex?.id||newId(),type:'doviz',account:a.name,amount:tl,fxAmt:fx,ccy:c,dir,date:g('date')||today(),merchant:dir==='sell'?`${CURS[c][0]} → TL`:`TL → ${CURS[c][0]}`,ts:ex?.ts||Date.now(),via:'manuel'}]);toast(dir==='sell'?`${fxFmt(fx,c)} → ${TL(tl)}`:`${TL(tl)} → ${fxFmt(fx,c)}`);setTimeout(()=>accountSheet(a.id),250);break}
     case 'asset':{const lent=fd.has('lent');const ow=String(g('owner')||'').trim();const aid=g('id')||newId();await put({id:aid,k:'asset',type:g('type'),src:FIBA_T.includes(g('type'))?(g('src')||undefined):undefined,qty:num(g('qty')),note:g('note')||'',value:g('type')==='esya'||g('type')==='bes'?num(g('value'))||0:undefined,name:g('type')==='esya'||g('type')==='bes'||isCust(g('type'))?String(g('name')||'').trim():undefined,...(isCust(g('type'))?(()=>{const ex=S.assets.find(a=>a.id===aid)||{};const up=num(g('uprice'));return {uprice:up||undefined,upAt:up?(up!==ex.uprice?today():ex.upAt||today()):undefined}})():{}),notMine:fd.has('notMine')?true:undefined,...(g('type')==='bes'?(()=>{const ex=S.assets.find(a=>a.id===aid)||{};const o={};['autoAmt','autoDay','autoCard','autoFrom','autoDone'].forEach(k=>{if(ex[k]!=null)o[k]=ex[k]});return o})():{}),owner:ow&&ow!=='Kendim'?ow:'',buyDate:g('buyDate')||'',noGoal:g('goalRec')==='no'?true:undefined,costTL:num(g('costTL'))||0,usdRate:num(g('usdRate'))||0,eurRate:num(g('eurRate'))||0,lent,who:lent?String(g('who')||'').trim():'',since:lent?g('since')||'':'',dueDate:lent?g('dueDate')||'':''});
       /* alış parası seçilen hesaptan düşer: tek hareket, harcama sayılmaz */
       const pa=g('payAcc');const amt=num(g('costTL'));const bt=S.tx.find(t=>t.assetId===aid&&t.assetBuy);
-      if(pa!=null&&pa!=='__none'&&amt>0){await saveTx([{...(bt||{}),id:bt?.id||newId(),type:'odeme',amount:r2(amt),date:g('buyDate')||today(),account:pa,merchant:`${g('type')==='esya'||isCust(g('type'))?(String(g('name')||'').trim()||ASSET_TYPES[g('type')]||'Eşya'):ASSET_TYPES[g('type')]||'Varlık'} alımı`,assetId:aid,assetBuy:true,...(g('goalRec')&&g('goalRec')!=='no'?{recId:g('goalRec'),recMonth:(g('buyDate')||today()).slice(0,7),recExtra:true}:{recId:undefined,recMonth:undefined,recExtra:undefined}),ts:bt?.ts||Date.now(),via:'manuel'}].map(clean));toast(`Kaydedildi · ${TL(amt)} ${pa||'Nakit'} hesabından düştü`)}
+      const pcy=isInvAcc(S.accounts.find(x=>x.name===pa))&&['USD','EUR'].includes(g('payCcy'))?g('payCcy'):null;
+      if(pcy&&amt>0){const as=S.assets.find(x=>x.id===aid);if(as)await put({...as,costTL:r2(amt*curRate(pcy)),payCcy:pcy,payFx:r2(amt)})}
+      if(pa!=null&&pa!=='__none'&&amt>0){await saveTx([{...(bt||{}),id:bt?.id||newId(),type:'odeme',amount:r2(amt),ccy:pcy||undefined,date:g('buyDate')||today(),account:pa,merchant:`${g('type')==='esya'||isCust(g('type'))?(String(g('name')||'').trim()||ASSET_TYPES[g('type')]||'Eşya'):ASSET_TYPES[g('type')]||'Varlık'} alımı`,assetId:aid,assetBuy:true,...(g('goalRec')&&g('goalRec')!=='no'?{recId:g('goalRec'),recMonth:(g('buyDate')||today()).slice(0,7),recExtra:true}:{recId:undefined,recMonth:undefined,recExtra:undefined}),ts:bt?.ts||Date.now(),via:'manuel'}].map(clean));toast(`Kaydedildi · ${pcy?fxFmt(amt,pcy):TL(amt)} ${pa||'Nakit'} hesabından düştü`)}
       else if(bt&&pa==='__none')await saveTx([],[bt.id]);
       closeSheet();setTimeout(()=>assetsSheet(g('type')==='esya'?'prop':'inv'),250);break}
     case 'assetsell':{const a=S.assets.find(x=>x.id===g('id'));if(!a)break;const amt=Math.abs(num(g('amount')));let q=Math.abs(num(g('qty')))||a.qty;if(!(amt>0)){toast('Eline geçen tutarı yaz');break}if(q>a.qty+1e-9)q=a.qty;
       const all=q>=a.qty-1e-9;const acc=g('account')||'';const costPart=a.costTL>0?r2(a.costTL*q/(a.qty||1)):0;
-      await saveTx([{id:newId(),type:'tahsilat',amount:r2(amt),date:g('date')||today(),account:acc,merchant:a.type==='esya'?`${assetLbl(a)} satıldı`:`${nfq.format(q)} ${ASSET_TYPES[a.type]||''} bozduruldu`,assetSell:true,assetId:a.id,assetType:a.type,qtySold:q,costPart,ts:Date.now(),via:'manuel'}]);
+      const scy=isInvAcc(S.accounts.find(x=>x.name===acc))&&['USD','EUR'].includes(g('ccy'))?g('ccy'):null;
+      await saveTx([{id:newId(),type:'tahsilat',amount:r2(amt),ccy:scy||undefined,amtTL:scy?r2(amt*curRate(scy)):undefined,date:g('date')||today(),account:acc,merchant:a.type==='esya'?`${assetLbl(a)} satıldı`:`${nfq.format(q)} ${ASSET_TYPES[a.type]||''} bozduruldu`,assetSell:true,assetId:a.id,assetType:a.type,qtySold:q,costPart,ts:Date.now(),via:'manuel'}]);
       if(all)await del(a.id);else await put({...a,qty:r2(a.qty-q),costTL:a.costTL>0?r2(a.costTL-costPart):a.costTL});
       closeSheet();toast(`${TL(amt)} ${acc||'Nakit'} hesabına eklendi${costPart>0?` · ${amt>=costPart?'kâr':'zarar'} ${TL(Math.abs(amt-costPart))}`:''}`,5000);setTimeout(()=>assetsSheet(a.type==='esya'?'prop':'inv'),300);break}
     case 'assetdelref':{const a=S.assets.find(x=>x.id===g('id'));if(!a)break;const rm=fd.getAll('rmtx');const amt=rm.length?0:Math.abs(num(g('amount')));
