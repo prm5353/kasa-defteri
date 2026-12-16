@@ -1359,6 +1359,14 @@ def main():
         R2 = page.evaluate("cut=>{const c=S.cards[0];const s=stmt(c,cut);const t=S.tx.find(x=>x.cardId===c.id&&x.stmtAdj===cut);return [s.total,(s.by[S.persons[0].id]||0),t&&t.personId===S.persons[0].id,t&&t.merchant]}", R[0])
         check("bankadaki fazla tutar seçilen kişinin payı olarak ekstreye eklenir", abs(R2[0] - (R[1] + 5000)) < 0.01 and abs(R2[1] - R[2] - 5000) < 0.01 and R2[2], R2)
 
+        print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
+        c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
+        page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)
+        R = page.evaluate("(()=>{const a=S.accounts.find(x=>x.name==='Midas yatırım hesabı');return [a.atype,cashNow(),netWorth().total,srcChoices().some(x=>x[1]===a.name),xferAccs().some(x=>x.id===a.id)]})()")
+        check("Midas hesabı yatırım hesabı olur: Param/nakit akışı/harcama kaynağı dışı, net varlıkta, transferde var", R[0] == "yatirim" and abs(R[1] - c0) < 0.01 and abs(R[2] - nw0 - 105000) < 0.01 and not R[3] and R[4], R)
+        page.evaluate("closeAll();tab='ana';render()"); page.wait_for_timeout(300)
+        check("ana sayfada 'Fonlarım ve yatırım hesaplarım' altında görünür", "Fonlarım ve yatırım hesaplarım" in page.evaluate("document.body.textContent"))
+
         print("Kesilmiş ekstre karşılaştırması: dönem kartın kesiminden")
         page.evaluate("j=>restoreFrom(new File([JSON.stringify(j)],'ke.json'))", SAMPLE); page.wait_for_timeout(300)
         page.click("[data-act=restoreok]"); page.wait_for_timeout(500)
