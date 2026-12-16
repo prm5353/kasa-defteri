@@ -665,7 +665,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v154';
+const APP_VER='v155';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1123,8 +1123,13 @@ function goalAssets(r,mk,txs){const goals=S.recs.filter(q=>q.dir==='hedef'&&!(q.
   const fam=t=>['gram','ceyrek','yarim','tam'].includes(t)?'ALTIN':t==='gumus'?'GUMUS':t==='usd'?'DOLAR':t==='eur'?'EURO':'';
   const owner=a=>{const f=fam(a.type);return (f&&goals.find(q=>asciiUp(q.name).includes(f)))||goals[0]};
   const pays=txs.filter(t=>!t.recExtra&&!t.assetId).map(t=>t.amount);
-  return S.assets.filter(a=>a.type!=='esya'&&!a.lent&&!a.notMine&&!a.noGoal&&a.costTL>0&&a.buyDate&&a.buyDate.slice(0,7)===mk&&owner(a)===r&&!S.tx.some(t=>t.assetId===a.id&&t.assetBuy&&t.recId))
-    .map(a=>({id:a.id,amount:a.costTL,label:`${nfq.format(a.qty)} ${ASSET_TYPES[a.type]||''}`,date:a.buyDate}))
+  /* yatırım hesabına (Midas gibi) aktarılan para aktarıldığı ay hedefe sayılır; o hesaptan yapılan alışlar ikinci kez sayılmaz */
+  const invN=new Set(S.accounts.filter(isInvAcc).map(a=>a.name)),skipN=new Set(S.accounts.filter(a=>isInvAcc(a)||isFund(a)).map(a=>a.name));
+  const invOwner=t=>goals.find(q=>{const n=asciiUp(q.name);return n.includes(asciiUp(t.toAccount).split(' ')[0])||/HISSE|BORSA|YATIRIM HESAB/.test(n)})||goals[0];
+  const xin=S.tx.filter(t=>t.type==='transfer'&&invN.has(t.toAccount)&&!skipN.has(t.account)&&t.date&&t.date.slice(0,7)===mk&&t.date<=today()&&!t.recId&&invOwner(t)===r)
+    .map(t=>({id:t.id,amount:t.amount,label:`${t.toAccount} hesabına aktarıldı`,date:t.date,xfer:true}));
+  return [...xin,...S.assets.filter(a=>a.type!=='esya'&&!a.lent&&!a.notMine&&!a.noGoal&&a.costTL>0&&a.buyDate&&a.buyDate.slice(0,7)===mk&&owner(a)===r&&!S.tx.some(t=>t.assetId===a.id&&t.assetBuy&&(t.recId||invN.has(t.account))))
+    .map(a=>({id:a.id,amount:a.costTL,label:`${nfq.format(a.qty)} ${ASSET_TYPES[a.type]||''}`,date:a.buyDate}))]
     .filter(x=>{const i=pays.findIndex(v=>Math.abs(v-x.amount)<=Math.max(1,v*0.01));if(i>=0){pays.splice(i,1);return false}return true})}
 function recOcc(r,mk){
   if(r.startMonth&&mk<r.startMonth)return null;
@@ -1494,7 +1499,7 @@ function planItemSheet0(k,id){
       <div class="two"><label class="f">Beklenen tutar (₺)<input name="amount" type="number" step="any" inputmode="decimal" value="${o.plan}"></label><label class="f">Beklenen tarih<input name="date" type="date" value="${o.date}"></label></div>
       <div class="btnrow"><button class="btn sm" type="submit">Bu ay için kaydet</button><button class="btn sm ghost" type="button" data-act="recpost" data-id="${r.id}" data-mk="${mk}">7 gün ertele</button>${ov?`<button class="btn sm ghost" type="button" data-act="recovclr" data-id="${r.id}" data-mk="${mk}">Normale dön</button>`:''}</div>
       <p class="small muted" style="margin:6px 0 0">Diğer aylar değişmez. ${gel?`Yatacağı hesap: <b>${esc(r.account||'seçilmedi')}</b> (Kalemi düzenle'den değişir).`:''}</p></form></section>`}
-    ${hed?(()=>{const o=recOcc(r,mk);if(!o)return '';const L=[...o.txs.map(t=>({l:t.recExtra?(t.merchant||'Ek alım'):'Hedef ödemesi ("Yapıldı")',d:t.date,v:t.amount,act:`data-act="edittx" data-id="${t.id}"`})),...(o.goalAssets||[]).map(x=>({l:x.label+' · Yatırımlar\'dan',d:x.date,v:x.amount,act:`data-act="editasset" data-id="${x.id}"`}))].sort((a,b)=>a.d.localeCompare(b.d));
+    ${hed?(()=>{const o=recOcc(r,mk);if(!o)return '';const L=[...o.txs.map(t=>({l:t.recExtra?(t.merchant||'Ek alım'):'Hedef ödemesi ("Yapıldı")',d:t.date,v:t.amount,act:`data-act="edittx" data-id="${t.id}"`})),...(o.goalAssets||[]).map(x=>({l:x.xfer?x.label:x.label+' · Yatırımlar\'dan',d:x.date,v:x.amount,act:x.xfer?`data-act="edittx" data-id="${x.id}"`:`data-act="editasset" data-id="${x.id}"`}))].sort((a,b)=>a.d.localeCompare(b.d));
       return `<section class="sec" style="margin-top:12px"><h2>${monthLabel(mk)} · hedefe sayılanlar</h2>${L.map(x=>`<div class="row tap" ${x.act}><div class="main"><div class="t">${esc(x.l)}</div><div class="s">${fmtD(x.d)}</div></div><div class="amt">${TL(x.v)}</div></div>`).join('')||'<div class="empty">Henüz yok.</div>'}
         <div class="sumline" style="border-top:1px solid var(--line);margin-top:6px;padding-top:8px"><b>Toplam · hedef ${TL(o.plan)}</b><b style="color:${o.paid>o.plan+0.5?'var(--plus)':''}">${TL(o.paid)}${o.paid>o.plan+0.5?` (+${TL(o.paid-o.plan)})`:''}</b></div>
         <div class="small muted" style="margin-top:4px">Listede eksik ya da fazla bir alış varsa alışa dokun, "Yatırım hedefime say" kutusundan düzelt.</div></section>`})():''}
