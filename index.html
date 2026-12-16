@@ -665,7 +665,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v155';
+const APP_VER='v156';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -2759,9 +2759,9 @@ function assetTypeSheet(t){shReg('atype:'+t,()=>assetTypeSheet(t));const P=S.pri
     <div class="kv" style="margin-top:8px"><span class="k">Bugünkü değeri</span><b style="color:var(--gold)">${TL(v)}</b>${isCust(t)?[...new Set(L.map(r=>r.name||''))].map(n=>{const a=L.find(r=>(r.name||'')===n);const c=custOf(t)?.cur||'TRY';return `<span class="k">${esc(n||'Fiyat')} · 1 ${esc(custOf(t)?.unit||'adet')}</span><b>${a.uprice?`${nf2.format(a.uprice)} ${CURS[c]?.[1]||'₺'}`:'girilmedi'}</b>`}).join(''):t!=='tl'?[...new Set(L.map(srcOf))].map(s=>`<span class="k">Bugünkü fiyat · ${SRC_LBL[s]}</span><b>${aPrice(P,t,s)?TL2(aPrice(P,t,s)):'—'}</b>`).join(''):''}
     ${c>0?`<span class="k">Ödediğin</span><b>${TL(c)}</b><span class="k">Kazancın</span><b style="color:${g>=0?'var(--plus)':'var(--crit)'}">${g>=0?'+':'−'}${TL(Math.abs(g))} (%${Math.round(g/c*100)})</b>${t!=='tl'&&cq>0&&(!isCust(t)||new Set(C.map(r=>r.name||'')).size===1)?`<span class="k">Ortalama alış</span><b>${TL2(c/cq)}</b>`:''}`:''}</div>
     ${pc.nU||pc.nE?`<details style="margin-top:8px"><summary class="small">Dolar / euro bazında</summary>${pnlLine(pc)}</details>`:''}</section>
-    <section class="sec" style="margin-top:12px"><h2>Alışlar</h2>${L.map(r=>`<div class="row tap" data-act="editasset" data-id="${r.id}"><div class="main"><div class="t">${qtyFmt(t,r.qty)}${r.owner?` · ${esc(r.owner)}`:''}</div><div class="s">${r.buyDate?fmtDY(r.buyDate):'tarih yok'}${r.costTL>0?` · ödedin ${TL(r.costTL)}`:' · ödenen girilmedi'}${FIBA_T.includes(t)?` · ${SRC_LBL[srcOf(r)]} fiyatı`:''}</div></div><div class="amt">${TL(r.val)}${r.costTL>0?`<small style="color:${r.val>=r.costTL?'var(--plus)':'var(--crit)'}">${r.val>=r.costTL?'+':'−'}${TL(Math.abs(r.val-r.costTL))}</small>`:''}</div></div>`).join('')}</section>
+    <section class="sec" style="margin-top:12px"><h2>Alışlar</h2>${L.map(r=>`<div class="row tap" data-act="editasset" data-id="${r.id}"><div class="main"><div class="t">${isCust(t)?`<b>${esc(r.name||'(adsız)')}</b> · `:''}${qtyFmt(t,r.qty)}${r.owner?` · ${esc(r.owner)}`:''}</div><div class="s">${r.buyDate?fmtDY(r.buyDate):'tarih yok'}${r.costTL>0?` · ödedin ${TL(r.costTL)}`:' · ödenen girilmedi'}${FIBA_T.includes(t)?` · ${SRC_LBL[srcOf(r)]} fiyatı`:''}</div></div><div class="amt">${TL(r.val)}${r.costTL>0?`<small style="color:${r.val>=r.costTL?'var(--plus)':'var(--crit)'}">${r.val>=r.costTL?'+':'−'}${TL(Math.abs(r.val-r.costTL))}</small>`:''}</div></div>`).join('')}</section>
     <p class="small muted">Bir alışa dokununca düzenler, bozdurur ya da silersin.</p>
-    ${isCust(t)?`<button class="btn ghost" style="width:100%;margin-top:6px" data-act="custprice" data-v="${t}">Fiyatları güncelle</button>`:''}
+    ${isCust(t)?`<button class="btn ghost" style="width:100%;margin-top:6px" data-act="custprice" data-v="${t}">Fiyatları güncelle</button><button class="btn ghost" style="width:100%;margin-top:6px" data-act="custren" data-v="${t}">Adları / sembolleri düzelt</button>`:''}
     <button class="btn" style="width:100%;margin-top:6px" data-act="newassetof" data-v="${t}">+ ${esc(ASSET_TYPES[t]||'')} alımı ekle</button>`)}
 /* taksitli alacak/borç (sabit kalem olarak tutulur, Gelen-Giden'e kendiliğinden girer): kaç taksit ödendi, kalan */
 function recProgress(r){if(!r.count)return {n:null,paidN:null,left:null,next:null,monthly:recBase(r,today().slice(0,7))};const s0=r.startNo||1;let doneN=0,left=0,next=null;
@@ -3643,6 +3643,9 @@ document.addEventListener('click',async e=>{
     case 'newasset':openSheet(formAsset());break;
     case 'assettype':assetTypeSheet(el.dataset.v);break;
     case 'bessheet':besSheet();break;
+    case 'custren':{const t=el.dataset.v;const N=[...new Set(S.assets.filter(a=>a.type===t).map(a=>a.name||''))];
+      openSheet(head('Adları düzelt · '+esc(ASSET_TYPES[t]||''))+`<form data-form="custren"><input type="hidden" name="t" value="${esc(t)}"><p class="small muted" style="margin:0 0 10px">Yanlış yazdığın adı ya da sembolü düzelt (ör. THYOA → THYAO). Aynı addaki bütün alışlar birlikte düzelir; adet, fiyat ve ödediğin değişmez.</p>
+        ${N.map((n,i)=>`<label class="f">${esc(n||'(adsız)')} · ${S.assets.filter(a=>a.type===t&&(a.name||'')===n).length} alış<input name="n${i}" data-old="${esc(n)}" value="${esc(n)}" style="text-transform:uppercase"></label>`).join('')}<button class="btn" type="submit">Kaydet</button></form>`);break}
     case 'besautooff':{const A=S.assets.find(a=>a.type==='bes');if(A){const fut=S.tx.filter(x=>x.besAuto&&x.besAuto.startsWith(A.id+'|')&&x.date>today());if(fut.length)await saveTx([],fut.map(x=>x.id));await put({...A,autoAmt:0});toast('Talimat durduruldu · eklenmiş ödemeler duruyor');setTimeout(besSheet,250)}break}
     case 'besfund':openSheet(formAsset({type:'bes',qty:1,name:'BES'}));break;
     case 'newassetof':openSheet(formAsset({type:el.dataset.v,qty:''}));break;
@@ -3937,6 +3940,9 @@ document.addEventListener('submit',async e=>{
       const t={id:newId(),type:'transfer',amount:amt,date:g('date')||today(),account:from,toAccount:to,note:g('note')||'',merchant:`${from} → ${to}`,ts:Date.now(),via:'manuel'};await saveTx([t]);
       const fee=num(g('fee'));if(fee>0){await saveFee(t,fee);closeSheet();toast(`Transfer ve ${TL(fee)} ücret kaydedildi`)}else feeAsk(t);break}
     case 'fee':{const fee=num(g('fee'));if(PENDFEE&&fee>0){await saveFee(PENDFEE,fee);toast(`${TL(fee)} komisyon kaydedildi`)}else toast('Kaydedildi');PENDFEE=null;closeSheet();break}
+    case 'custren':{const t=g('t');const f=e.target;const ups=[];f.querySelectorAll('input[data-old]').forEach(i=>{const o=i.dataset.old,n=String(i.value||'').trim().toLocaleUpperCase('tr-TR');if(n&&n!==o)ups.push([o,n])});
+      if(!ups.length){toast('Değişiklik yok');assetTypeSheet(t);break}const as=[],tx=[];ups.forEach(([o,n])=>{S.assets.filter(a=>a.type===t&&(a.name||'')===o).forEach(a=>{as.push({...a,name:n});S.tx.filter(x=>x.assetId===a.id&&x.merchant&&o&&x.merchant.includes(o)).forEach(x=>tx.push({...x,merchant:x.merchant.replace(o,n)}))})});
+      for(const a of as)await put(a);if(tx.length)await saveTx(tx);toast(`${as.length} alış düzeltildi`);setTimeout(()=>assetTypeSheet(t),250);break}
     case 'bgroup':{const name=String(g('name')||'').trim();const f=e.target;const cats=[...f.querySelectorAll('[data-ge]:checked')].map(x=>x.dataset.ge);if(!name||!cats.length){toast('Ad yaz ve en az bir kategori seç');return}
       const parts={};cats.forEach(c=>{const v=num(f.querySelector(`[data-gl="${CSS.escape(c)}"]`)?.value);if(v>0)parts[c]=v});const ex=bGroups().find(x=>x.id===g('id'));
       await put({...(ex||{}),id:ex?.id,k:'budget',group:true,name,cats,parts,limit:num(g('limit'))||0,rollover:fd.has('rollover'),since:ex?.since||today().slice(0,7),ts:Date.now()});toast('Bütçe grubu kaydedildi');setTimeout(()=>planSheet(),250);break}
