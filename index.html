@@ -666,7 +666,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v158';
+const APP_VER='v159';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1708,7 +1708,7 @@ function viewHome(){
     ['plan','Gelir-gider tablosu',`  ${planTable(planMonth)}`],
     ['alerts','Uyarılar',alertsBtn()],
     ['param','Banka hesaplarım',foldSec('acc','Banka hesaplarım',TL(cash),`${accs.length?accRows(accs):'<div class="empty">Hesap yok.</div>'}
-    <div class="btnrow" style="margin-top:8px">${accs.length>1?'<button class="btn sm" data-act="transfer">⇄ Hesaplar arası transfer</button>':''}<button class="btn sm ghost" data-act="newacc">+ Hesap ekle</button></div>`)],
+    <div class="btnrow" style="margin-top:8px">${accs.length>1?'<button class="btn sm" data-act="transfer">⇄ Hesaplar arası transfer</button>':''}<button class="btn sm ghost" data-act="newacc">+ Hesap ekle</button>${accs.length>1?'<button class="btn sm ghost" data-act="ordsheet" data-v="acc">↕ Sırala</button>':''}</div>`)],
     ['fon','Fonlarım',(()=>{const G=fundAccs().map(fundStats);const inn=G.reduce((s,x)=>s+x.inn,0),gain=G.reduce((s,x)=>s+x.gain,0);
       const sum=F.length?`${TL(fundsTotal())}${inn>0.5?`<small class="sumsub" style="color:${gain>=0?'var(--plus)':'var(--crit)'}">${gain>=0?'+':'−'}${TL(Math.abs(gain))} kazanç · %${nf1(Math.abs(gain/inn*100))}</small>`:''}`:null;
       return foldSec('fund','Fonlarım',sum,fundsBody())})()],
@@ -1728,7 +1728,12 @@ function cardSpendSec(){const items=spendItems(S.cards.map(c=>c.id),'month');con
     <div style="display:flex;gap:12px;align-items:center">${donut(rows,tot,120)}<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px">${perCard.map(x=>`<div class="cl"><span>${esc(x.c.name)}</span><b>${TL(x.m)}${x.o>0.5?` <span style="color:var(--other);font-weight:500">+${TL(x.o)}</span>`:''}</b></div>`).join('')}</div></div></section>`}
 function fundsBody(){const F=fundAccs();
   return `${F.length?F.map(f=>{const L=linkedOf(f);const sub=[f.bank,L&&L.name!==f.bank?L.name:''].filter(Boolean).join(' · ');return `<div class="row tap" data-act="fund" data-id="${f.id}"><span class="fcode">${esc(f.code||'FON')}</span><div class="main"><div class="t">${esc(f.task||f.name)}</div>${sub?`<div class="s">${esc(sub)}</div>`:''}</div><div class="amt">${TL(accBalance(f))}</div>${chev}</div>`}).join(''):'<div class="small muted">Paranı görevlerine göre ayır: keyif kasası, araç fonu, ticari fon… Transferi sen bankadan yaparsın, uygulama kaydeder.</div>'}
-    <div class="btnrow" style="margin-top:8px">${F.length?'':'<button class="btn sm" data-act="fundsetup">Fonlarını kur</button>'}<button class="btn sm ghost" data-act="newfund">+ Fon ekle</button></div>`}
+    <div class="btnrow" style="margin-top:8px">${F.length?'':'<button class="btn sm" data-act="fundsetup">Fonlarını kur</button>'}<button class="btn sm ghost" data-act="newfund">+ Fon ekle</button>${F.length>1?'<button class="btn sm ghost" data-act="ordsheet" data-v="fund">↕ Sırala</button>':''}</div>`}
+/* hesapları / fonları sıralama: ↑ ↓ ile; sıra her yerde (ana sayfa, seçim listeleri) aynı olur */
+const ordList=k=>k==='fund'?fundAccs():k==='inv'?invAccs():plainAccs();
+function ordSheet(k){shReg('ord:'+k,()=>ordSheet(k));const L=ordList(k);
+  openSheet(head(k==='fund'?'Fonları sırala':k==='inv'?'Yatırım hesaplarını sırala':'Hesapları sırala')+`<p class="small muted" style="margin:0 0 10px">Ok tuşlarıyla yerini değiştir. Ana sayfada ve hesap seçerken bu sırayla görünür${k==='acc'?'; en üstteki hesap çoğu yerde varsayılan seçili gelir':''}.</p>
+    <section class="sec">${L.map((a,i)=>`<div class="row"><div class="main"><div class="t">${esc(a.name)}</div></div><div class="ord"><button class="x" data-act="ordmv" data-k="${k}" data-id="${a.id}" data-v="-1" ${i===0?'disabled':''} aria-label="Yukarı">↑</button><button class="x" data-act="ordmv" data-k="${k}" data-id="${a.id}" data-v="1" ${i===L.length-1?'disabled':''} aria-label="Aşağı">↓</button></div></div>`).join('')}</section>`)}
 function formFund(f){f=f||{};const P=plainAccs();
   return head(f.id?'Fonu düzenle':'Yeni fon')+`<form data-form="fund"><input type="hidden" name="id" value="${esc(f.id||'')}">
     <div class="two"><label class="f">Kod<input name="code" required maxlength="6" placeholder="ör. HLL" value="${esc(f.code||'')}" style="text-transform:uppercase"></label><label class="f">Görevi<input name="task" required placeholder="ör. Keyif Kasası" value="${esc(f.task||'')}"></label></div>
@@ -3424,6 +3429,9 @@ document.addEventListener('click',async e=>{
     case 'cutok':{if(!armed(el,'Emin misin? Tekrar bas'))break;const c=cardById(id);const cut=el.dataset.cut;const ex=S.stmts.find(x=>x.cardId===id&&x.cut===cut);await put({...(ex||{}),id:ex?.id,k:'stmt',cardId:id,cut,due:ex?.due||dueFor(c,cut),confirmed:true,checked:true,paid:!!ex?.paid});toast(`${c.name} ekstresi kesildi · ${fmtD(cut)}`);openSheet(head(esc(c.name))+cardBlock(c,cardState(c)));break}
     case 'cardopen':cardTab[id]='cur';openSheet(head(esc(cardById(id)?.name||'Kart'))+cardBlock(cardById(id),cardState(cardById(id))));break;
     case 'reorder':cardReorder=!cardReorder;render();break;
+    case 'ordsheet':ordSheet(el.dataset.v);break;
+    case 'ordmv':{const k=el.dataset.k;const arr=[...ordList(k)];const i=arr.findIndex(x=>x.id===id);const j=i+Number(el.dataset.v);if(i<0||j<0||j>=arr.length)break;[arr[i],arr[j]]=[arr[j],arr[i]];
+      const base=k==='fund'?1000:k==='inv'?2000:0;for(let q=0;q<arr.length;q++)if(arr[q].order!==base+q)await put({...arr[q],order:base+q});setTimeout(()=>ordSheet(k),150);break}
     case 'cardup':case 'carddown':{const arr=[...S.cards];const i=arr.findIndex(c=>c.id===id);const j=a==='cardup'?i-1:i+1;if(j<0||j>=arr.length)break;[arr[i],arr[j]]=[arr[j],arr[i]];for(let k=0;k<arr.length;k++)if(arr[k].order!==k)await put({...arr[k],order:k});break}
     case 'cardtop':{const arr=[S.cards.find(c=>c.id===id),...S.cards.filter(c=>c.id!==id)];for(let k=0;k<arr.length;k++)await put({...arr[k],order:k});closeSheet();toast('En üste alındı');break}
     case 'catpick':catEditMode=false;openCatPop(el.dataset.target);break;
