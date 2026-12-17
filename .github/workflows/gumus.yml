@@ -1,20 +1,29 @@
-name: Gümüş kuru
+name: Gümüş kuru ve hisse fiyatları
 on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
+  push:
+    paths: ['.github/semboller.txt', '.github/hisse.py']
 permissions:
   contents: write
 concurrency: gumus
 jobs:
   kur:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 .github/gumus.py
+      - name: Fibabanka kurları
+        run: python3 .github/gumus.py
+        continue-on-error: true
+      - name: Hisse fiyatları
+        run: python3 .github/hisse.py
+        continue-on-error: true
       - name: data dalına yaz
         run: |
-          mkdir -p /tmp/out && cp gumus.json /tmp/out/ && cd /tmp/out
+          git fetch -q origin data:data || true
+          for f in gumus.json hisse.json; do [ -s "$f" ] || git show data:$f > $f 2>/dev/null || true; done
+          mkdir -p /tmp/out && for f in gumus.json hisse.json; do [ -s "$f" ] && cp $f /tmp/out/; done; cd /tmp/out
           git init -q -b data && git config user.name "kur-bot" && git config user.email "actions@users.noreply.github.com"
-          git add gumus.json && git commit -qm "Gümüş kuru" && git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+          git add . && git commit -qm "Kurlar ve hisse fiyatları" && git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

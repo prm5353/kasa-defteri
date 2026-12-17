@@ -516,7 +516,12 @@ const PRICED=Object.keys(ASSET_TYPES).filter(k=>!['tl','yarim','tam','esya'].inc
 const FIBA_T=['gram','gumus','usd','eur'];
 const srcOf=a=>FIBA_T.includes(a.type)?(a.src||(a.type==='gumus'?'fiba':'harem')):'harem';
 const SRC_LBL={harem:'Harem Altın',fiba:'Fibabanka'};
-const aVal=(a,P)=>a.type==='esya'||a.type==='bes'?num(a.value):isCust(a.type)?a.qty*num(a.uprice)*curRate(custOf(a.type)?.cur||'TRY'):a.qty*aPrice(P,a.type,srcOf(a));
+/* hisse: otomatik fiyat (sembol = adı) varsa o, yoksa elle girilen birim fiyat; fiyat hissenin kendi para biriminde */
+const stockKey=a=>asciiUp(String(a.name||'')).trim().replace(/\.IS$/,'');
+function stockQ(a){if(!isCust(a.type))return null;const Q=(S.prices||{}).stocks||{};const k=stockKey(a);const x=Q[k]||Q[k.split('.')[0]];if(!x||!(num(x.p)>0))return null;const tc=custOf(a.type)?.cur||'TRY',qc=x.cur||tc;
+  const p=qc===tc?num(x.p):num(x.p)*curRate(qc)/(curRate(tc)||1);return p>0?{p,at:x.t?new Date(x.t*1000):null}:null}
+const custUp=a=>stockQ(a)?.p||num(a.uprice);
+const aVal=(a,P)=>a.type==='esya'||a.type==='bes'?num(a.value):isCust(a.type)?a.qty*custUp(a)*curRate(custOf(a.type)?.cur||'TRY'):a.qty*aPrice(P,a.type,srcOf(a));
 /* benim olan yatırımlar (borç verdiklerim dahil, 'benim değil' işaretliler ve mal varlığı hariç) + BES: ana sayfa, Yatırımlarım ve net varlık aynı rakam */
 const myInv=()=>S.assets.filter(a=>!isProp(a)&&a.type!=='bes'&&!a.notMine);
 function invTotal(){const P=S.prices||{};return myInv().reduce((s,a)=>s+aVal(a,P),0)+(hasBes()?besVal():0)}
@@ -666,7 +671,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v159';
+const APP_VER='v160';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -914,6 +919,8 @@ function partition(docs){
 const KUR_WS='wss://hrmsocketonly.haremaltin.com/socket.io/?EIO=4&transport=websocket';
 const KUR_MAP={gram:'KULCEALTIN',ceyrek:'CEYREK_YENI',usd:'USDTRY',eur:'EURTRY',gumusH:'GUMUSTRY'};
 const GUMUS_URL='https://raw.githubusercontent.com/prm5353/kasa-defteri/data/gumus.json';
+const HISSE_URL='https://raw.githubusercontent.com/prm5353/kasa-defteri/data/hisse.json';
+async function hisseFetch(){const r=await fetch(HISSE_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();return {q:j.q||{},at:j.updated}}
 async function gumusFetch(){const r=await fetch(GUMUS_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();const v=num(j.alis);if(!(v>0))throw new Error('boş');const fiba={};Object.entries(j.fiba||{}).forEach(([k,o])=>{const x=num(o&&o.alis);if(x>0)fiba[k]=x});return {v,at:j.updated||j.at,fiba}}
 let kurBusy=false;
 function kurFetch(){return new Promise((res,rej)=>{let ws;const got={};const done=()=>{try{ws&&ws.close()}catch(e){}};
@@ -926,8 +933,8 @@ function kurFetch(){return new Promise((res,rej)=>{let ws;const got={};const don
       if(Object.keys(KUR_MAP).every(k=>got[k])){clearTimeout(to);done();res(got)}}catch(e){}}}})}
 async function autoPrices(force){if(kurBusy||!db||(typeof navigator!=='undefined'&&navigator.onLine===false))return;const P=S.prices||{};
   if(!force&&P.autoCheck&&Date.now()-P.autoCheck<14*60*1000)return;kurBusy=true;
-  try{const [h,g]=await Promise.allSettled([kurFetch(),gumusFetch()]);if(h.status!=='fulfilled'&&g.status!=='fulfilled')throw h.reason||g.reason;
-    const got=h.status==='fulfilled'?h.value:{};const cur={};Object.entries(got).forEach(([k,o])=>cur[k]=o.v);if(Object.keys(got).length)cur.haremAt=Date.now();if(g.status==='fulfilled'){cur.gumus=g.value.v;cur.gumusAt=g.value.at;if(Object.keys(g.value.fiba).length)cur.fiba={...g.value.fiba,at:g.value.at}}
+  try{const [h,g,hs]=await Promise.allSettled([kurFetch(),gumusFetch(),hisseFetch()]);if(h.status!=='fulfilled'&&g.status!=='fulfilled')throw h.reason||g.reason;
+    const got=h.status==='fulfilled'?h.value:{};const cur={};Object.entries(got).forEach(([k,o])=>cur[k]=o.v);if(Object.keys(got).length)cur.haremAt=Date.now();if(g.status==='fulfilled'){cur.gumus=g.value.v;cur.gumusAt=g.value.at;if(Object.keys(g.value.fiba).length)cur.fiba={...g.value.fiba,at:g.value.at}}if(hs&&hs.status==='fulfilled'&&Object.keys(hs.value.q).length){cur.stocks=hs.value.q;cur.stocksAt=hs.value.at}
     const P1=S.prices||{};const hist={...(P1.history||{})};hist[today()]=clean({...(hist[today()]||{}),...PRICED.reduce((o,k)=>(P1[k]?{...o,[k]:P1[k]}:o),{}),...cur});
     const P2=S.prices||{};await db.doc('market/prices').set(clean({...P2,...cur,history:hist,updatedAt:new Date().toISOString(),source:'Harem Altın · alış',autoCheck:Date.now(),autoErr:['gram','ceyrek','usd','eur'].every(k=>got[k])&&g.status==='fulfilled'?'':'eksik'}));
   }catch(e){try{await db.doc('market/prices').set(clean({...(S.prices||{}),autoCheck:Date.now(),autoErr:String(e.message||e)}))}catch(_){}}
@@ -2764,7 +2771,8 @@ function atypeForm(id,back){const x=id?custOf(id):{unit:'adet',cur:'TRY'};
 /* aynı sembolün bütün alışlarına yeni birim fiyat */
 function custPriceForm(t){const L=S.assets.filter(a=>a.type===t);const sy=[...new Set(L.map(a=>a.name||''))];const ct=custOf(t);const sym=CURS[ct?.cur||'TRY']?.[1]||'₺';
   openSheet(head(`${esc(ct?.name||'')} · fiyatları güncelle`)+`<form data-form="custprice"><input type="hidden" name="t" value="${t}">
-    ${sy.map((n,i)=>{const a=L.find(x=>(x.name||'')===n);return `<label class="f">${esc(n||'(adsız)')} · 1 ${esc(ct?.unit||'adet')} (${sym})${a.upAt?` <span class="small muted">· son ${fmtD(a.upAt)}</span>`:''}<input name="p${i}" data-sym="${esc(n)}" type="number" step="any" inputmode="decimal" value="${a.uprice||''}"></label>`}).join('')}
+    ${sy.map((n,i)=>{const a=L.find(x=>(x.name||'')===n);const sq=stockQ(a);return `<label class="f">${esc(n||'(adsız)')} · 1 ${esc(ct?.unit||'adet')} (${sym})${sq?` <span class="small" style="color:var(--plus)">· otomatik ${nf2.format(sq.p)}</span>`:a.upAt?` <span class="small muted">· son ${fmtD(a.upAt)}</span>`:''}<input name="p${i}" data-sym="${esc(n)}" type="number" step="any" inputmode="decimal" value="${a.uprice||''}"></label>`}).join('')}
+    <p class="small muted">Otomatik fiyatı gelen hisselerde otomatik fiyat kullanılır; buraya yazdığın, otomatik fiyat gelmezse geçerli olur.</p>
     <button class="btn" type="submit">Kaydet</button></form>`)}
 const nfq9=new Intl.NumberFormat('tr-TR',{maximumFractionDigits:9});
 const qtyFmt=(t,q)=>`${(isCust(t)?nfq9:nfq).format(q)} ${isCust(t)?(custOf(t)?.unit||'adet'):t==='gram'||t==='gumus'?'gr':t==='usd'?'$':t==='eur'?'€':t==='tl'?'₺':'adet'}`;
@@ -2773,11 +2781,12 @@ function assetTypeSheet(t){shReg('atype:'+t,()=>assetTypeSheet(t));const P=S.pri
   if(!L.length){assetsSheet('inv');return}const q=L.reduce((s,r)=>s+r.qty,0),v=L.reduce((s,r)=>s+r.val,0);const C=L.filter(r=>r.costTL>0);const c=C.reduce((s,r)=>s+r.costTL,0),cv=C.reduce((s,r)=>s+r.val,0),cq=C.reduce((s,r)=>s+r.qty,0);const g=cv-c;
   const pc=pnl(L,P);
   openSheet(head(esc(ASSET_TYPES[t]||t))+`<section class="sec"><div class="eyebrow">Elindeki</div><div class="total">${qtyFmt(t,q)}</div>
-    <div class="kv" style="margin-top:8px"><span class="k">Bugünkü değeri</span><b style="color:var(--gold)">${TL(v)}</b>${isCust(t)?[...new Set(L.map(r=>r.name||''))].map(n=>{const a=L.find(r=>(r.name||'')===n);const c=custOf(t)?.cur||'TRY';return `<span class="k">${esc(n||'Fiyat')} · 1 ${esc(custOf(t)?.unit||'adet')}</span><b>${a.uprice?`${nf2.format(a.uprice)} ${CURS[c]?.[1]||'₺'}`:'girilmedi'}</b>`}).join(''):t!=='tl'?[...new Set(L.map(srcOf))].map(s=>`<span class="k">Bugünkü fiyat · ${SRC_LBL[s]}</span><b>${aPrice(P,t,s)?TL2(aPrice(P,t,s)):'—'}</b>`).join(''):''}
+    <div class="kv" style="margin-top:8px"><span class="k">Bugünkü değeri</span><b style="color:var(--gold)">${TL(v)}</b>${isCust(t)?[...new Set(L.map(r=>r.name||''))].map(n=>{const a=L.find(r=>(r.name||'')===n);const c=custOf(t)?.cur||'TRY';const sq=stockQ(a);const up=custUp(a);return `<span class="k">${esc(n||'Fiyat')} · 1 ${esc(custOf(t)?.unit||'adet')} <span class="small muted">${sq?`· otomatik${sq.at?' '+sq.at.toLocaleString('tr-TR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''}`:'· elle girildi'}</span></span><b>${up?`${nf2.format(up)} ${CURS[c]?.[1]||'₺'}`:'girilmedi'}</b>`}).join(''):t!=='tl'?[...new Set(L.map(srcOf))].map(s=>`<span class="k">Bugünkü fiyat · ${SRC_LBL[s]}</span><b>${aPrice(P,t,s)?TL2(aPrice(P,t,s)):'—'}</b>`).join(''):''}
     ${c>0?`<span class="k">Ödediğin</span><b>${TL(c)}</b><span class="k">Kazancın</span><b style="color:${g>=0?'var(--plus)':'var(--crit)'}">${g>=0?'+':'−'}${TL(Math.abs(g))} (%${Math.round(g/c*100)})</b>${t!=='tl'&&cq>0&&(!isCust(t)||new Set(C.map(r=>r.name||'')).size===1)?`<span class="k">Ortalama alış</span><b>${TL2(c/cq)}</b>`:''}`:''}</div>
     ${pc.nU||pc.nE?`<details style="margin-top:8px"><summary class="small">Dolar / euro bazında</summary>${pnlLine(pc)}</details>`:''}</section>
     <section class="sec" style="margin-top:12px"><h2>Alışlar</h2>${L.map(r=>`<div class="row tap" data-act="editasset" data-id="${r.id}"><div class="main"><div class="t">${isCust(t)?`<b>${esc(r.name||'(adsız)')}</b> · `:''}${qtyFmt(t,r.qty)}${r.owner?` · ${esc(r.owner)}`:''}</div><div class="s">${r.buyDate?fmtDY(r.buyDate):'tarih yok'}${r.costTL>0?` · ödedin ${TL(r.costTL)}`:' · ödenen girilmedi'}${FIBA_T.includes(t)?` · ${SRC_LBL[srcOf(r)]} fiyatı`:''}</div></div><div class="amt">${TL(r.val)}${r.costTL>0?`<small style="color:${r.val>=r.costTL?'var(--plus)':'var(--crit)'}">${r.val>=r.costTL?'+':'−'}${TL(Math.abs(r.val-r.costTL))}</small>`:''}</div></div>`).join('')}</section>
     <p class="small muted">Bir alışa dokununca düzenler, bozdurur ya da silersin.</p>
+    ${isCust(t)?(()=>{const miss=[...new Set(L.filter(r=>!stockQ(r)).map(r=>stockKey(r)).filter(Boolean))];return miss.length?`<section class="sec" style="margin-top:12px"><h2>Otomatik fiyat</h2><p class="small muted" style="margin:0 0 8px">Şunların fiyatı henüz otomatik gelmiyor: <b>${miss.map(esc).join(', ')}</b>. Adın borsadaki sembol olduğundan emin ol (THYAO, AAPL, ASML), sonra listeyi kopyalayıp Claude'a gönder; otomatik fiyat listesine eklensin.</p><button class="btn sm" data-act="symcopy" data-v="${t}">Sembol listesini kopyala</button></section>`:''})():''}
     ${isCust(t)?`<button class="btn ghost" style="width:100%;margin-top:6px" data-act="custprice" data-v="${t}">Fiyatları güncelle</button><button class="btn ghost" style="width:100%;margin-top:6px" data-act="custren" data-v="${t}">Adları / sembolleri düzelt</button>`:''}
     <button class="btn" style="width:100%;margin-top:6px" data-act="newassetof" data-v="${t}">+ ${esc(ASSET_TYPES[t]||'')} alımı ekle</button>`)}
 /* taksitli alacak/borç (sabit kalem olarak tutulur, Gelen-Giden'e kendiliğinden girer): kaç taksit ödendi, kalan */
@@ -3092,7 +3101,7 @@ function formAsset(a){a=a||{type:'gram'};const gr=a._goal?S.recs.find(r=>r.id===
     <label class="f">Not<input id="aNote" name="note" value="${esc(a.note||'')}"></label><button class="btn" type="submit">Kaydet</button>${a.id?`<button class="btn ghost" type="button" data-act="sellasset" data-id="${a.id}">${a.type==='esya'?'Sattım':'Boz / sat'} · para hesaba gelsin</button><button class="btn danger" type="button" data-act="delasset" data-id="${a.id}">Sil</button>`:''}</form>`}
 const assetLbl=a=>a.type==='esya'?(a.name||'Mal'):a.type==='bes'?(a.name||'BES'):ASSET_TYPES[a.type]||'Varlık';
 /* bozdurma / satış: ne kadarını, eline geçen TL, hangi hesaba */
-function sellSheet(a){const P=S.prices||{};const v=aVal(a,P);const unit=a.type==='esya'?0:isCust(a.type)?num(a.uprice)*curRate(custOf(a.type)?.cur||'TRY'):aPrice(P,a.type,srcOf(a));
+function sellSheet(a){const P=S.prices||{};const v=aVal(a,P);const unit=a.type==='esya'?0:isCust(a.type)?custUp(a)*curRate(custOf(a.type)?.cur||'TRY'):aPrice(P,a.type,srcOf(a));
   openSheet(head(`${esc(assetLbl(a))} · ${a.type==='esya'?'sat':'boz / sat'}`)+`<form data-form="assetsell"><input type="hidden" name="id" value="${a.id}">
     <section class="sec" style="margin-bottom:10px"><div class="eyebrow">Elindeki</div><div class="total">${a.type==='esya'?TL(v):`${nfq.format(a.qty)} ${esc(ASSET_TYPES[a.type]||'')}`}</div><div class="small muted">${a.type==='esya'?'girdiğin tahmini değer':`güncel değeri ≈ ${TL(v)}`}${a.costTL>0?` · alış ${TL(a.costTL)}`:''}</div></section>
     <div class="two">${a.type==='esya'?`<input type="hidden" name="qty" value="${a.qty||1}">`:`<label class="f">Ne kadarını bozdurdun<input id="sellQty" name="qty" type="number" step="any" inputmode="decimal" value="${a.qty}" data-unit="${unit}" data-max="${a.qty}" required></label>`}<label class="f">Eline geçen (₺)<input id="sellTL" name="amount" type="number" step="0.01" inputmode="decimal" value="${r2(v)||''}" required></label></div>
@@ -3665,6 +3674,8 @@ document.addEventListener('click',async e=>{
     case 'newasset':openSheet(formAsset());break;
     case 'assettype':assetTypeSheet(el.dataset.v);break;
     case 'bessheet':besSheet();break;
+    case 'symcopy':{const L=[];S.assets.filter(a=>isCust(a.type)&&a.name).forEach(a=>{const s=`${stockKey(a)} ${custOf(a.type)?.cur||'TRY'}`;if(!L.includes(s))L.push(s)});const txt='Kasa Defteri otomatik hisse fiyatı listesi:\n'+L.join('\n');
+      try{await navigator.clipboard.writeText(txt);toast('Kopyalandı · Claude\'a yapıştırıp gönder')}catch(e){openSheet(head('Sembol listesi')+`<p class="small muted">Seçip kopyala:</p><textarea class="inp" rows="8" style="width:100%">${esc(txt)}</textarea>`)}break}
     case 'aqtyset':{e.preventDefault&&e.preventDefault();const q=document.getElementById('aQty');if(q){q.value=el.dataset.v;q.dataset.auto='1';aQtyCalc()}break}
     case 'custren':{const t=el.dataset.v;const N=[...new Set(S.assets.filter(a=>a.type===t).map(a=>a.name||''))];
       openSheet(head('Adları düzelt · '+esc(ASSET_TYPES[t]||''))+`<form data-form="custren"><input type="hidden" name="t" value="${esc(t)}"><p class="small muted" style="margin:0 0 10px">Yanlış yazdığın adı ya da sembolü düzelt (ör. THYOA → THYAO). Aynı addaki bütün alışlar birlikte düzelir; adet, fiyat ve ödediğin değişmez.</p>

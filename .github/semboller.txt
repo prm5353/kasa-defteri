@@ -1,0 +1,6 @@
+# Otomatik fiyatı çekilecek hisseler: her satıra "SEMBOL PARA" (TRY, USD ya da EUR).
+# Borsa İstanbul: THYAO TRY · ABD: AAPL USD · Avrupa: ASML EUR (ya da borsa koduyla ASML.AS EUR)
+# Sadece semboller; adet, tutar ya da kişi bilgisi yazılmaz.
+THYAO TRY
+AAPL USD
+ASML EUR
