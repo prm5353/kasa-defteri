@@ -671,7 +671,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v160';
+const APP_VER='v161';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -2787,7 +2787,7 @@ function assetTypeSheet(t){shReg('atype:'+t,()=>assetTypeSheet(t));const P=S.pri
     <section class="sec" style="margin-top:12px"><h2>Alışlar</h2>${L.map(r=>`<div class="row tap" data-act="editasset" data-id="${r.id}"><div class="main"><div class="t">${isCust(t)?`<b>${esc(r.name||'(adsız)')}</b> · `:''}${qtyFmt(t,r.qty)}${r.owner?` · ${esc(r.owner)}`:''}</div><div class="s">${r.buyDate?fmtDY(r.buyDate):'tarih yok'}${r.costTL>0?` · ödedin ${TL(r.costTL)}`:' · ödenen girilmedi'}${FIBA_T.includes(t)?` · ${SRC_LBL[srcOf(r)]} fiyatı`:''}</div></div><div class="amt">${TL(r.val)}${r.costTL>0?`<small style="color:${r.val>=r.costTL?'var(--plus)':'var(--crit)'}">${r.val>=r.costTL?'+':'−'}${TL(Math.abs(r.val-r.costTL))}</small>`:''}</div></div>`).join('')}</section>
     <p class="small muted">Bir alışa dokununca düzenler, bozdurur ya da silersin.</p>
     ${isCust(t)?(()=>{const miss=[...new Set(L.filter(r=>!stockQ(r)).map(r=>stockKey(r)).filter(Boolean))];return miss.length?`<section class="sec" style="margin-top:12px"><h2>Otomatik fiyat</h2><p class="small muted" style="margin:0 0 8px">Şunların fiyatı henüz otomatik gelmiyor: <b>${miss.map(esc).join(', ')}</b>. Adın borsadaki sembol olduğundan emin ol (THYAO, AAPL, ASML), sonra listeyi kopyalayıp Claude'a gönder; otomatik fiyat listesine eklensin.</p><button class="btn sm" data-act="symcopy" data-v="${t}">Sembol listesini kopyala</button></section>`:''})():''}
-    ${isCust(t)?`<button class="btn ghost" style="width:100%;margin-top:6px" data-act="custprice" data-v="${t}">Fiyatları güncelle</button><button class="btn ghost" style="width:100%;margin-top:6px" data-act="custren" data-v="${t}">Adları / sembolleri düzelt</button>`:''}
+    ${isCust(t)?`<button class="btn" style="width:100%;margin-top:6px" data-act="portss">📷 Midas ekran görüntüsünden fiyatları güncelle</button><button class="btn ghost" style="width:100%;margin-top:6px" data-act="custprice" data-v="${t}">Fiyatları elle güncelle</button><button class="btn ghost" style="width:100%;margin-top:6px" data-act="custren" data-v="${t}">Adları / sembolleri düzelt</button>`:''}
     <button class="btn" style="width:100%;margin-top:6px" data-act="newassetof" data-v="${t}">+ ${esc(ASSET_TYPES[t]||'')} alımı ekle</button>`)}
 /* taksitli alacak/borç (sabit kalem olarak tutulur, Gelen-Giden'e kendiliğinden girer): kaç taksit ödendi, kalan */
 function recProgress(r){if(!r.count)return {n:null,paidN:null,left:null,next:null,monthly:recBase(r,today().slice(0,7))};const s0=r.startNo||1;let doneN=0,left=0,next=null;
@@ -3214,6 +3214,19 @@ function rowFromAI(r,src,isCard){
 function dedupeChunks(chunks){const key=r=>[r.date,r2(Math.abs(trAmount(r.amount))),firstWord(r.merchant)].join('|');const out=[];let prev=[];
   chunks.forEach((arr,ci)=>{const ks=arr.map(key);let L=0;if(ci>0){for(let n=Math.min(prev.length,ks.length);n>0;n--){if(ks.slice(0,n).every((k,i)=>k===prev[prev.length-n+i])){L=n;break}}}
     arr.forEach((r,i)=>{if(i>=L)out.push(r)});prev=ks});return out}
+/* Midas (ya da başka aracı kurum) portföy ekran görüntüsünden hisse fiyatlarını güncelle: Claude okur, sembolle eşleşen hisselerin birim fiyatı yazılır */
+function formPortSS(){return head('Ekran görüntüsünden fiyat güncelle')+`<form data-form="portss"><p class="small muted" style="margin:0 0 10px">Midas'ta <b>Portföyüm</b> ekranının görüntüsünü al (birkaç parça olabilir) ve buraya yükle. Hisselerin güncel fiyatlarını okuyup sembolle eşleşenleri güncellerim; adet ve maliyetin değişmez.</p>
+  <label class="f">Görüntü(ler)<input id="pssFiles" name="files" type="file" accept="${esc(imgAccept())}" multiple required></label><div class="small muted" id="pssStatus"></div><button class="btn" id="pssGo" type="submit">Oku ve güncelle</button></form>`}
+async function runPortSS(){const files=[...document.getElementById('pssFiles').files];const st=document.getElementById('pssStatus'),btn=document.getElementById('pssGo');if(!files.length)return;btn.disabled=true;st.textContent='Okunuyor…';
+  const H=S.assets.filter(a=>isCust(a.type)&&a.name);const syms=[...new Set(H.map(stockKey))];
+  const prompt=`Bu bir aracı kurum (ör. Midas) portföy ya da hisse ekranı görüntüsü. Görünen her hisse/ETF/fon için sembolünü ve GÜNCEL BİRİM FİYATINI (son fiyat, bir adedin fiyatı; toplam değer değil) oku. Para birimini yaz (TRY, USD, EUR). Bende olan semboller: ${syms.join(', ')||'-'}.
+Sadece JSON dizisi döndür: [{"symbol":"AAPL","price":250.12,"currency":"USD"}]. Ondalık ayırıcı nokta olsun. Emin olmadığın satırı yazma.`;
+  try{const t=await apiCall(prompt,files,2000);const L=parseJSON(t);if(!Array.isArray(L)||!L.length)throw {message:'Fiyat bulunamadı'};
+    const ups=[],seen=new Set();L.forEach(x=>{const s=asciiUp(String(x.symbol||'')).trim().replace(/\.IS$/,'');const pr=num(x.price);if(!s||!(pr>0))return;H.filter(a=>stockKey(a)===s||stockKey(a).split('.')[0]===s).forEach(a=>{const tc=custOf(a.type)?.cur||'TRY',xc=String(x.currency||tc).toUpperCase();const p2=xc===tc?pr:pr*curRate(xc)/(curRate(tc)||1);if(p2>0&&!seen.has(a.id)){seen.add(a.id);ups.push({a,p:r2(p2)})}})});
+    for(const u of ups)await put({...u.a,uprice:u.p,upAt:today()});const got=[...new Set(ups.map(u=>stockKey(u.a)))];const miss=syms.filter(s=>!got.includes(s));
+    openSheet(head('Fiyatlar güncellendi')+`<section class="sec">${got.length?got.map(s=>{const u=ups.find(x=>stockKey(x.a)===s);return `<div class="sumline"><span>${esc(s)}</span><b>${nf2.format(u.p)} ${CURS[custOf(u.a.type)?.cur||'TRY']?.[1]||'₺'}</b></div>`}).join(''):'<div class="empty">Eşleşen hisse bulunamadı.</div>'}
+      ${miss.length?`<p class="small muted" style="margin-top:8px">Görüntüde bulunamayanlar: ${miss.map(esc).join(', ')} (fiyatları eskisi gibi kaldı).</p>`:''}</section><button class="btn" style="width:100%;margin-top:12px" data-act="assets">Yatırımlarıma git</button>`)}
+  catch(e){st.textContent='Okunamadı: '+(e.message||e.code||e);btn.disabled=false}}
 function formSS(){return head('Ekran görüntüsünden ekle')+`<form data-form="ss"><div class="f"><span class="lbl2">Hangi kart ya da hesap?</span>${chipPick('src',srcChoices(),defaultSrc())}</div><label class="f">Görüntü(ler)<input id="ssFiles" name="files" type="file" accept="${esc(imgAccept())}" multiple required></label><p class="small muted" style="margin:0">Liste uzunsa kaydırıp birkaç görüntü al ya da tam sayfa PDF yükle. Daha önce eklediklerini iki kez eklemem.</p>${imgOk()?'':noImgMsg}<button class="btn" type="submit" id="ssGo">Oku</button><div id="ssStatus" class="small muted"></div></form>`}
 async function runSS(fd){
   const files=[...document.getElementById('ssFiles').files];const src=fd.get('src')||'';const st=document.getElementById('ssStatus'),btn=document.getElementById('ssGo');
@@ -3543,6 +3556,7 @@ document.addEventListener('click',async e=>{
     case 'atypepre':{const E=el.closest('form').elements;E['name'].value=el.dataset.n;E['unit'].value=el.dataset.u;E['cur'].value=el.dataset.c;break}
     case 'atypedel':if(armed(el,'Emin misin? Tekrar dokun')){const I={...(S.catIcons||{})};I.__atypes=customTypes().filter(x=>x.id!==el.dataset.id);await saveCatAll(catTree(),I);closeSheet();toast('Silindi')}break;
     case 'custprice':custPriceForm(el.dataset.v);break;
+    case 'portss':openSheet(formPortSS());break;
     case 'addplan':addPlanSheet(el.dataset.side||'');break;
     case 'addcfg':addCfgSheet();break;
     case 'incedit2':incEditSheet();break;
@@ -3998,6 +4012,7 @@ document.addEventListener('submit',async e=>{
       await saveTx([clean({id:newId(),type:'gider',amount:amt,date:g('date')||today(),merchant:String(g('merchant')||'').trim(),...srcParse(src),personId:pid,category:pid===ME?c.category:'',sub:pid===ME?c.sub:'',inst:1,via:'hizli',ts:Date.now()})]);
       ls.set('kd_qa_src',src);closeSheet();budgetAlert(pid===ME?[catVal(c.category,c.sub)]:[],`${TL(amt)} eklendi`);break}
     case 'ss':await runSS(fd);break;
+    case 'portss':await runPortSS();break;
     case 'stmt':await runStmt(fd);break;
     case 'fis':await runFis();break;
   }}catch(err){toast('Kaydedilemedi: '+(err?.message||'hata'))}
