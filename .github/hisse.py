@@ -13,8 +13,24 @@ def q(y):
             if p and p > 0:
                 return {"p": round(float(p), 6), "cur": (m.get("currency") or "").upper(), "t": m.get("regularMarketTime"), "y": y}
         except Exception as e:
-            last = e
+            LOG.append(f"yahoo {y}: {str(e)[:60]}")
         time.sleep(0.3)
+    return None
+LOG = []
+def stooq(sym, cur):
+    """Stooq'un herkese açık CSV indirme servisi (son fiyat)."""
+    base = sym.split(".")[0].lower()
+    sfx = {"USD": [".us"], "EUR": [".de", ".nl", ".fr", ".it", ".es", ".be", ".fi", ".at"], "TRY": [".tr", ".is"]}.get(cur, [".us"])
+    for s in sfx:
+        try:
+            u = f"https://stooq.com/q/l/?s={base}{s}&f=sd2t2ohlcv&h&e=csv"
+            rows = urllib.request.urlopen(urllib.request.Request(u, headers=H), timeout=20).read().decode("utf-8", "replace").strip().splitlines()
+            if len(rows) > 1:
+                f = rows[1].split(",")
+                if len(f) > 6 and f[6] not in ("N/D", "") and float(f[6]) > 0:
+                    return {"p": round(float(f[6]), 6), "cur": cur, "t": int(time.time()), "y": base + s, "src": "stooq", "d": f[1]}
+        except Exception as e:
+            LOG.append(f"stooq {base}{s}: {str(e)[:60]}")
     return None
 out, err = {}, {}
 for line in open(".github/semboller.txt", encoding="utf-8"):
@@ -31,8 +47,9 @@ for line in open(".github/semboller.txt", encoding="utf-8"):
         r = q(y)
         if r and (cur != "EUR" or r["cur"] == "EUR"):
             got = r; break
+    if not got: got = stooq(sym, cur)
     if got: out[sym] = got
     else: err[sym] = "bulunamadı"
 now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-json.dump({"source": "Yahoo Finance (15 dk gecikmeli olabilir)", "updated": now, "q": out, "err": err}, open("hisse.json", "w"), ensure_ascii=False)
+json.dump({"source": "Yahoo Finance (15 dk gecikmeli olabilir)", "updated": now, "q": out, "err": err, "log": LOG[-12:]}, open("hisse.json", "w"), ensure_ascii=False)
 print(len(out), "fiyat,", len(err), "hata", err)
