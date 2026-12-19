@@ -671,7 +671,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v161';
+const APP_VER='v162';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1609,7 +1609,9 @@ function owedByDue(){
      Hangi kalem için olduğu yazılmamış eski ödemeler: ödeme gününün dönemi ve öncesindeki paylara, en eskiden başlayarak; sonraki döneme taşmaz. */
   Object.values(out).forEach(o=>{o.lines.forEach(l=>l.left=l.amt);let tot=0;
     S.tx.filter(x=>x.type==='tahsilat'&&x.personId===o.pid&&x.date>=addDays(START(),-40)).sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0)).forEach(x=>{let v=x.cardAlloc!=null?x.cardAlloc:x.amount;tot+=v;
-      const ls=x.forCard?o.lines.filter(l=>l.card.id===x.forCard&&(x.forCut?l.cut===x.forCut:l.left>0.5)).slice(0,1):o.lines.filter(l=>l.left>0.5&&l.cut<=cutFor(l.card,x.date));
+      let ls=x.forCard?o.lines.filter(l=>l.card.id===x.forCard&&(x.forCut?l.cut===x.forCut:l.left>0.5)).slice(0,1):o.lines.filter(l=>l.left>0.5&&l.cut<=cutFor(l.card,x.date));
+      /* ekstrenin kesim günü sonradan değiştiyse (ör. 20 Ara → 18 Ara) ödeme kaybolmasın: aynı kartta en yakın kesimdeki kaleme (10 gün içinde) sayılır */
+      if(x.forCard&&x.forCut&&!ls.length){const n=o.lines.filter(l=>l.card.id===x.forCard).map(l=>[l,Math.abs(daysBetween(l.cut,x.forCut))]).filter(z=>z[1]<=10).sort((p,q)=>p[1]-q[1]);if(n.length)ls=[n[0][0]]}
       for(const l of ls){const d=Math.min(v,l.left);l.left-=d;v-=d;if(v<=0.004)break}});
     o.got=tot;o.left=o.lines.reduce((a,l)=>a+l.left,0)});
   _owAll=Object.values(out);return _owAll.filter(o=>o.left>0.5);

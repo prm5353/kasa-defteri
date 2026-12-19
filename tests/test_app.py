@@ -1439,6 +1439,12 @@ def main():
         check("ekran görüntüsünden okunan fiyat sembolle eşleşen bütün alışlara yazılır", R and all(x == 333.25 for x in R), R)
         check("sonuç ekranı: güncellenenler ve bulunamayanlar", "Fiyatlar güncellendi" in page.evaluate("document.getElementById('sheetBody').textContent"))
         page.evaluate("apiCall=window._apiBak;closeAll()")
+        print("Kesim günü değişince kişinin ödemesi kaybolmaz")
+        R = page.evaluate("""(()=>{owedByDue();const o=(_owAll||[]).find(x=>x.lines.some(l=>l.left>0.5));if(!o)return null;const l=o.lines.find(l=>l.left>0.5);
+          const wrong=addDays(l.cut,2);return saveTx([{id:'kcut1',type:'tahsilat',personId:o.pid,amount:r2(l.left),date:today(),account:'Banka',forCard:l.card.id,forCut:wrong,ts:Date.now()}]).then(()=>{owedByDue();const o2=_owAll.find(x=>x.pid===o.pid);const l2=o2.lines.find(z=>z.card.id===l.card.id&&z.cut===l.cut);return [l.left,l2.left]})})()""")
+        page.wait_for_timeout(300)
+        check("ödeme 2 gün farklı kesime işaretliyse yine o ekstrenin kalemini kapatır", R is None or abs(R[1]) < 0.01, R)
+        page.evaluate("saveTx([],['kcut1'])"); page.wait_for_timeout(300)
         print("Yatırım hesabında döviz")
         mid = page.evaluate("S.accounts.find(x=>x.name==='Midas yatırım hesabı').id")
         er = page.evaluate("curRate('EUR')")
