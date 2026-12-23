@@ -585,7 +585,9 @@ const TL2=n=>(n<0?'−':'')+nf2.format(Math.abs(n||0))+' ₺';
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const parse=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
-const today=()=>ymd(new Date());
+/* gün hesabı her zaman Türkiye saatiyle (UTC+3): yurtdışındayken de tarihler ve 'onay bekliyor' kaymasın */
+const trDay=ms=>{const d=new Date(+ms+3*3600000);return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`};
+const today=()=>trDay(Date.now());
 const dayIn=(y,m,day)=>{const t=new Date(y,m,1);const last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();return ymd(new Date(t.getFullYear(),t.getMonth(),Math.min(day,last)))};
 const addMonths=(s,n)=>{const d=parse(s);return dayIn(d.getFullYear(),d.getMonth()+n,d.getDate())};
 const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return ymd(d)};
@@ -672,7 +674,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v163';
+const APP_VER='v164';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -868,7 +870,7 @@ let _dv=0;
 const PEND_FROM='2026-11-16';
 const PEND_T=['gelir','tahsilat','gider','verdim','odeme','transfer'];
 const isIn=t=>t.type==='gelir'||t.type==='tahsilat';
-const isPend=t=>PEND_T.includes(t.type)&&!t.cardId&&!t.recId&&!t.assetId&&!t.planId&&!t.debtId&&!t.ok&&(!!t.await||(t.date>=PEND_FROM&&!!t.ts&&ymd(new Date(t.ts))<t.date));
+const isPend=t=>PEND_T.includes(t.type)&&!t.cardId&&!t.recId&&!t.assetId&&!t.planId&&!t.debtId&&!t.ok&&(!!t.await||(t.date>=PEND_FROM&&!!t.ts&&trDay(t.ts)<t.date));
 /* "Gelmedi" denmiş kişi ödemeleri eskiden beklemede kalıyordu; alacak satırıyla aynı para olduğu için kaldırılır (alacak satırı Gelen'de durur) */
 let _fls=false;function fixLoanStart(){if(_fls||!S.recs)return;_fls=true;const cur=today().slice(0,7);
   S.recs.filter(r=>r.loanFor&&r.startNo>1&&r.startMonth>cur&&!r.lsFix&&!S.tx.some(t=>t.recId===r.id)).forEach(r=>{const s=recStart(r.startMonth,r.startNo);if(s.startMonth!==r.startMonth)put({...r,...s,lsFix:true}).catch(()=>{})})}
@@ -1845,7 +1847,7 @@ function accountSheet(id,mk){
       ${done.length?done.map(row).join(''):(pend.length?'':'<div class="empty">Bu ay bu hesapta hareket yok.</div>')}</section>
     ${IV&&fxList.length?`<section class="sec" style="margin-top:12px"><h2>Döviz hareketleri</h2>${fxList.map(t=>{const sg=t.type==='doviz'?(t.dir==='sell'?-1:1):(t.type==='gelir'||t.type==='tahsilat'?1:-1);const amt=t.type==='doviz'?num(t.fxAmt):num(t.amount);
       return `<div class="row tap" data-act="${t.type==='doviz'?'fxedit':'edittx'}" data-id="${t.id}"><div class="main"><div class="t">${t.type==='doviz'?(t.dir==='sell'?`${CURS[t.ccy][0]} → TL`:`TL → ${CURS[t.ccy][0]}`):esc(t.merchant||'')}</div><div class="s">${fmtD(t.date)}${t.type==='doviz'?` · ${TL(t.amount)} · kur ${nf2.format(t.amount/num(t.fxAmt))}`:''}</div></div><div class="amt ${sg>0?'plus':''}">${sg>0?'+':'−'}${fxFmt(amt,t.ccy)}</div></div>`}).join('')}</section>`:''}
-    <details class="sec" style="margin-top:12px"><summary><h2>Bakiyeyi güncelle</h2></summary>${a.balanceAt>1?`<div class="small muted">${fmtDY(ymd(new Date(a.balanceAt)))} tarihinde ${TL(a.balance)} girdin; sonraki hareketler eklendi.</div>`:''}
+    <details class="sec" style="margin-top:12px"><summary><h2>Bakiyeyi güncelle</h2></summary>${a.balanceAt>1?`<div class="small muted">${fmtDY(trDay(a.balanceAt))} tarihinde ${TL(a.balance)} girdin; sonraki hareketler eklendi.</div>`:''}
     <form data-form="accbal" style="margin-top:8px"><input type="hidden" name="id" value="${a.id}"><div class="two"><label class="f">Bankadaki bakiye (₺)<input id="abVal" name="balance" type="number" step="0.01" inputmode="decimal" value="${a.balanceAt?r2(b):''}" required></label><div style="display:flex;align-items:flex-end"><button class="btn" type="submit" style="width:100%">Güncelle</button></div></div></form></details>
     <details class="sec" style="margin-top:12px"><summary><h2>Hesap ayarları</h2></summary>
     <form data-form="accren" style="margin-top:12px"><input type="hidden" name="id" value="${a.id}"><div class="two"><label class="f">Hesabın adı<input class="inp" name="name" value="${esc(a.name)}" required></label><label class="f">Banka<input class="inp" name="bank" value="${esc(a.bank||'')}" placeholder="ör. Ziraat"></label></div><div class="two"><label class="f">Hesap türü<select name="atype">${ACC_TYPES.map(([k,l])=>`<option value="${k}"${(a.atype||(isCashAcc(a)?'nakit':'vadesiz'))===k?' selected':''}>${l}</option>`).join('')}</select></label><div style="display:flex;align-items:flex-end"><button class="btn ghost" type="submit" style="width:100%">Kaydet</button></div></div><div class="small muted">Para birimi: Türk lirası</div></form>

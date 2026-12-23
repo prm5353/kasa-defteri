@@ -1579,6 +1579,13 @@ def main():
         check("defter iki sütun: Alacaklarım (kart payı + taksitli) / Borçlarım, toplamlar", "Alacaklarım" in sb and "Borçlarım" in sb and "0/3 taksit" in sb and "tarih belli değil" in sb and "3.400 ₺" in sb and "2.500 ₺" in sb, sb[:500])
         page.evaluate("closeAll()")
 
+        print("Yurtdışında saat farkı")
+        c2 = b.new_context(viewport={"width": 390, "height": 844}, timezone_id="Europe/Brussels", service_workers="block")
+        p2 = c2.new_page(); p2.clock.install(time=NOW); p2.goto(url); wait_loaded(p2)
+        R = p2.evaluate("(()=>{const ts=Date.parse('2026-11-10T00:30:00+03:00');return [today(),isPend({type:'gider',amount:5,account:'Banka',date:'2026-11-10',ts}),trDay(ts)]})()")
+        check("Brüksel saatindeyken de gün Türkiye'ye göre; gece yarısından sonra girilen ödeme 'onay bekliyor' olmaz", R[1] is False and R[2] == "2026-11-10" and R[0] == p2.evaluate("trDay(Date.now())"), R)
+        c2.close()
+
         print("Güvenlik")
         check("içerik güvenlik politikası ihlali yok", not csp, csp[:2])
         check("sayfa hatası yok", not errors, errors[:3])
