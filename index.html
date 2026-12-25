@@ -674,7 +674,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v164';
+const APP_VER='v165';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -707,9 +707,25 @@ function cardTotals(c){
   const billed=ps.filter(p=>(p.pcut||p.pdate)<=open),fut=ps.filter(p=>(p.pcut||p.pdate)>open);
   const by={};billed.forEach(p=>by[p.personId]=(by[p.personId]||0)+p.pamount);
   const spent=billed.reduce((a,p)=>a+p.pamount,0);
-  const pays=S.tx.filter(t=>t.type==='transfer'&&t.toCardId===c.id&&t.date<=today());const paid=pays.reduce((a,t)=>a+t.amount,0);
+  const pays=S.tx.filter(t=>t.type==='transfer'&&t.toCardId===c.id&&t.date<=today());const paid=pays.reduce((a,t)=>a+(t.cardAmt!=null?t.cardAmt:t.amount),0);
   return {spent,paid,debt:spent-paid,futT:fut.reduce((a,p)=>a+p.pamount,0),by,billed,fut,pays,open};
 }
+/* kartın döviz borcu: euro/dolar harcamalar bankada ayrı borçtur. Kesilmiş ve dönem içi ayrı; o para birimiyle yapılan ödemeler önce kesilmişe sayılır. TL karşılığı kayıttaki kurla */
+const portFx=p=>p.origCur&&p.origCur!=='TRY'&&p.origAmt?{cur:p.origCur,amt:Math.sign(p.pamount)*Math.abs(p.origAmt)*(p.amount?Math.abs(p.pamount/p.amount):1)}:null;
+function cardFx(c,st){if(!st)return null;const T=st.T;const lc=st.noDays?null:st.last.cut;const R={};
+  T.billed.forEach(p=>{const f=portFx(p);if(!f)return;const o=R[f.cur]=R[f.cur]||{old:0,cur:0,tl:0,orig:0,paid:0};if(!lc||(p.pcut||p.pdate)<=lc)o.old+=f.amt;else o.cur+=f.amt;o.tl+=p.pamount;o.orig+=f.amt});
+  if(!Object.keys(R).length)return null;T.pays.forEach(t=>{if(t.payCur&&R[t.payCur])R[t.payCur].paid+=num(t.payOrig)});
+  const D=debtSplit(c,st);Object.values(R).forEach(o=>{o.rate=o.orig>0?o.tl/o.orig:0;let p=o.paid;const a=Math.min(p,Math.max(0,o.old));o.old=Math.max(0,o.old-a);p-=a;o.cur=Math.max(0,o.cur-p)});
+  /* TL olarak tamamı ödendiyse döviz borcu da kapanmıştır */
+  const oldTL=Object.values(R).reduce((a,o)=>a+o.old*o.rate,0),curTL=Object.values(R).reduce((a,o)=>a+o.cur*o.rate,0);const capO=D?D.old:Math.max(0,T.debt),capC=D?D.cur:0;
+  Object.values(R).forEach(o=>{if(oldTL>capO+0.5)o.old=oldTL>0?o.old*capO/oldTL:0;if(curTL>capC+0.5)o.cur=curTL>0?o.cur*capC/curTL:0});
+  const tlOld=Math.max(0,capO-Object.values(R).reduce((a,o)=>a+o.old*o.rate,0)),tlCur=Math.max(0,capC-Object.values(R).reduce((a,o)=>a+o.cur*o.rate,0));
+  return {R,tlOld,tlCur}}
+function fxBox(c,st){const F=cardFx(c,st);if(!F)return '';const cs=Object.entries(F.R).filter(([,o])=>o.old>0.005||o.cur>0.005);if(!cs.length)return '';
+  return `<div class="box fxbox"><span class="eyebrow">Borç para birimine göre · bankada ayrı ödenir</span><div class="kv" style="margin-top:4px">
+    <span class="k" style="font-weight:700;color:var(--ink)">TL borcu</span><b>${TL2(F.tlOld)}${F.tlCur>0.5?` <small class="muted" style="font-weight:400">+ dönem içi ${TL(F.tlCur)}</small>`:''}</b>
+    ${cs.map(([k,o])=>`<span class="k" style="font-weight:700;color:var(--ink)">${k==='EUR'?'Euro':'Dolar'} borcu</span><b>${fxF(o.old,k)}${o.cur>0.005?` <small class="muted" style="font-weight:400">+ dönem içi ${fxF(o.cur,k)}</small>`:''}</b><span class="k">≈ şimdiki kurla</span><b class="muted" style="font-weight:500">${curRate(k)>0?TL((o.old+o.cur)*curRate(k)):'kur yok'}</b>`).join('')}</div>
+    <div class="btnrow" style="margin-top:8px">${F.tlOld>0.5?`<button class="btn sm ghost" data-act="paycard" data-id="${c.id}" data-cur="TRY">TL borcunu öde</button>`:''}${cs.map(([k,o])=>`<button class="btn sm ghost" data-act="paycard" data-id="${c.id}" data-cur="${k}">${k==='EUR'?'Euro':'Dolar'} borcunu öde</button>`).join('')}</div></div>`}
 /* kartta benim borcum: ödemeler kişilerin paylarına oranla dağıtılır; henüz düşmemiş taksitler ayrı */
 function myCard(c,st){const T=st.T;const bm=T.by[ME]||0;const debt=Math.max(0,T.debt);
   if(hasDays(c)){owedByDue();let oth=0;_owAll.forEach(o=>o.lines.forEach(l=>{if(l.card.id===c.id)oth+=l.left}));oth=Math.max(0,oth);const fut=T.fut.filter(p=>p.personId===ME).reduce((a,p)=>a+p.pamount,0);return {now:Math.max(0,debt-oth),fut,others:oth}}
@@ -1974,6 +1990,7 @@ function cardBlock(c,st){
     ${(()=>{const D=debtSplit(c,st);const cn=cutNowFor(c,st);return `<div class="cact">${cn?`<button class="btn" data-act="cutcard" data-id="${c.id}" data-cut="${cn}">✂ Kartı kes <small>${fmtD(cn)} kesimi</small></button>`:''}${D&&D.old>0.5?`<button class="btn ${cn?'ghost':''}" data-act="paycard" data-id="${c.id}">Ekstreyi öde <small>${TL(D.old)} · son ${fmtD(D.oldDue)}</small></button>`:`<button class="btn ghost" data-act="paycard" data-id="${c.id}">Karta ödeme yaptım</button>`}</div>`})()}
     <div class="kv" style="margin-top:10px"><span class="k">Girilen harcamalar</span><b>${TL(T.spent)}</b><span class="k">Karta yaptığın ödemeler</span><b>−${TL(T.paid)}</b>${T.futT>0.5?`<span class="k">Henüz düşmemiş taksitler</span><b>${TL(T.futT)}</b>`:''}
       ${lim?`<span class="k">${LI.shared?'Ortak limit ('+LI.group.map(x=>esc(x.name)).join(' + ')+')':'Limit'}</span><b>${TL(lim)}</b>${LI.shared?`<span class="k">Diğer kartın kullandığı</span><b style="color:var(--other)">${TL(others)}</b>`:''}<span class="k">Kullanılabilir</span><b style="color:var(--plus)">${TL(LI.avail)}</b>`:''}</div>
+    ${fxBox(c,st)}
     ${lim?`<div class="bar" style="margin-top:6px"><i style="width:${Math.min(100,Math.max(0,st.debt)/lim*100)}%"></i>${LI.shared?`<i style="width:${Math.min(100,Math.max(0,others)/lim*100)}%;background:var(--other)"></i>`:''}</div>`:''}
     ${st.noDays?`<div class="box"><span class="eyebrow">Kimin ne kadar harcadığı</span>${splitRows(T.by,c.id,'all')}</div>`:(()=>{const by={};curItems(c).forEach(p=>by[p.personId]=(by[p.personId]||0)+p.pamount);return `<div class="box"><span class="eyebrow">Kimin ne kadar harcadığı · bu dönem</span>${splitRows(by,c.id,'cur')}</div>`})()}
     ${!st.noDays&&st.open.total>0.5&&st.open.cut<today()?periodBox(c,st.open,false):''}
@@ -3036,13 +3053,25 @@ function formCard(c){
     <p class="small muted" style="margin:0">Başka biri kullanıyorsa bu karttaki harcamaların hepsi ona yazılır, senin harcamana karışmaz. Ortak limitte limit ana kartta girilir.</p>
     <button class="btn" type="submit">Kaydet</button>${c.id?`<button class="btn danger" type="button" data-act="delcard" data-id="${c.id}">Kartı sil</button>`:''}</form>`;
 }
-function formPayCard(cardId,pre,it){const c=cardById(cardId);const st=cardState(c);const np=nextPay(c,st);const D=debtSplit(c,st);
+function formPayCard(cardId,pre,it,cur){const c=cardById(cardId);const st=cardState(c);const F=cardFx(c,st);if(cur&&cur!=='TRY'&&F&&F.R[cur])return formPayFx(c,st,F,cur,it);
+  const fxPick=F?`<div class="f"><span class="lbl2">Hangi borcu ödüyorsun?</span><div class="chips">${[['TRY','TL borcu'],...Object.keys(F.R).map(k=>[k,k==='EUR'?'Euro borcu':'Dolar borcu'])].map(([k,l])=>`<button type="button" class="chip${k==='TRY'?' on':''}" data-act="paycard" data-id="${c.id}" data-cur="${k}">${l}</button>`).join('')}</div></div>`:'';
+  return formPayCardTL(cardId,pre,it,c,st,F,fxPick)}
+function formPayFx(c,st,F,cur,it){const o=F.R[cur];const def=r2(o.old>0.005?o.old:o.cur);const rt=curRate(cur);
+  return head(`${esc(c.name)} · ${cur==='EUR'?'euro':'dolar'} borcu ödemesi`)+`<form data-form="payfx"><input type="hidden" name="cardId" value="${c.id}"><input type="hidden" name="cur" value="${cur}">
+    <div class="f"><span class="lbl2">Hangi borcu ödüyorsun?</span><div class="chips">${[['TRY','TL borcu'],...Object.keys(F.R).map(k=>[k,k==='EUR'?'Euro borcu':'Dolar borcu'])].map(([k,l])=>`<button type="button" class="chip${k===cur?' on':''}" data-act="paycard" data-id="${c.id}" data-cur="${k}">${l}</button>`).join('')}</div></div>
+    <div class="kv"><span class="k">Kesilmiş ekstrede</span><b>${fxF(o.old,cur)}</b><span class="k">Dönem içi</span><b>${fxF(o.cur,cur)}</b></div>
+    <div class="two"><label class="f">Ödenen (${CSYM(cur)})<input id="pfOrig" name="orig" type="number" step="any" inputmode="decimal" value="${def||''}" required></label><label class="f">Tarih<input name="date" type="date" value="${today()}"></label></div>
+    <label class="f">Hesabından çıkan TL · bankanın kuruyla<input id="pfTl" name="amount" type="number" step="any" inputmode="decimal" value="${rt>0&&def?r2(def*rt):''}" placeholder="${rt>0?'kur '+nfq.format(rt):''}" required></label>
+    <div class="f"><span class="lbl2">Hangi hesaptan</span>${chipPick('account',[...S.accounts.filter(a=>!isFund(a)).map(a=>[a.name,a.name+(a.balanceAt||isCashAcc(a)?' · '+TL(accBalance(a)):'')]),...(hasCashAcc()?[]:[['','Nakit']])],S.accounts[0]?.name||'')}</div>
+    <p class="small muted" style="margin:0">Kartın ${cur==='EUR'?'euro':'dolar'} borcundan ${CSYM(cur)} olarak düşer, hesabından yazdığın TL çıkar. Harcama günündeki kurla bugünkü kur arasındaki fark "kur farkı" olarak gösterilir.</p><button class="btn" type="submit">Kaydet</button></form>`}
+function formPayCardTL(cardId,pre,it,c,st,F,fxPick){const np=nextPay(c,st);const D=debtSplit(c,st);
   /* hazır tutarlar: ekstreden kalan, ekstrede benim kalan payım, tüm borç; ya da elle */
   const opts=[];if(D&&D.old>0.5){opts.push(['Ekstreden kalan',D.old]);const myOld=Math.max(0,(st.last.by[ME]||0)-ticariAmt(st.last.items)-(st.last.total-D.old));if(myOld>0.5&&Math.abs(myOld-D.old)>1)opts.push(['Ekstrede benim kalan payım',myOld])}
   if(st&&Math.abs(st.T.debt-(D?.old||0))>1&&st.T.debt>0.5)opts.push(['Tüm borç (bu dönem dahil)',st.T.debt]);
+  if(F&&F.tlOld>0.5&&D&&Math.abs(F.tlOld-D.old)>1)opts.unshift(['Sadece TL borcu (döviz hariç)',F.tlOld]);
   if(pre>0.5&&!opts.some(([,v])=>Math.abs(v-pre)<1))opts.unshift([`Tablodaki tutar${it?' · '+fmtD(it.date):''}`,pre]);
   const def=pre!=null?pre:opts.length?opts[0][1]:(np&&np.amt>0?np.amt:'');
-  return head(`${esc(c.name)} · ödeme`)+`<form data-form="paycard"><input type="hidden" name="cardId" value="${cardId}">
+  return head(`${esc(c.name)} · ödeme`)+`<form data-form="paycard"><input type="hidden" name="cardId" value="${cardId}">${fxPick||''}
     ${opts.length?`<div class="payopts">${opts.map(([l,v])=>`<button type="button" data-act="payamt" data-v="${r2(v)}" class="${Math.abs(v-def)<0.01?'on':''}"><span>${l}</span><b>${TL2(v)}</b></button>`).join('')}<button type="button" data-act="payamt" data-v=""><span>Başka tutar</span><b>elle yaz</b></button></div>`:''}
     <div class="two"><label class="f">Ödenen tutar (₺)<input name="amount" type="number" step="any" inputmode="decimal" value="${def!==''?r2(def):''}" required></label><label class="f">Tarih<input name="date" type="date" value="${today()}"></label></div><div class="f"><span class="lbl2">Hangi hesaptan</span>${chipPick('account',[...S.accounts.map(a=>[a.name,a.name+(a.balanceAt||isCashAcc(a)?' · '+TL(accBalance(a)):'')]),...(hasCashAcc()?[]:[['','Nakit']])],S.accounts[0]?.name||'')}</div><p class="small muted" style="margin:0">Kartın borcundan düşülür, kart limiti açılır ve seçtiğin hesabın bakiyesinden düşülür. Bir kısmını öderseniz kalanı tabloda bekler.</p><button class="btn" type="submit">Kaydet</button></form>${it?`<button class="btn ghost" style="width:100%;margin-top:10px" data-act="gocard">Kart ayrıntısı</button>`:''}`}
 function formPayStmt(cardId,cut){const c=cardById(cardId);const s=stmt(c,cut);return head(`${esc(c.name)} ödemesi`)+`<form data-form="paystmt"><input type="hidden" name="cardId" value="${cardId}"><input type="hidden" name="cut" value="${cut}"><div class="two"><label class="f">Ödenen (₺)<input id="psAmt" name="amount" type="number" step="0.01" value="${r2(s.total)}"></label><label class="f">Hangi hesaptan<select id="psAcc" name="account">${accOpts(S.accounts[0]?.name||'')}</select></label></div><p class="small muted" style="margin:0">Hesabının bakiyesinden düşülür.</p><button class="btn" type="submit">Kaydet</button></form>`}
@@ -3210,10 +3239,10 @@ async function askImages(prompt,files,onP,overlap){const max=sampleCaps?.images?
 /* ardışık görüntüler üst üste binmiyorsa arada atlanmış satır olabilir */
 function gapWarnings(res){const gaps=new Set();res.forEach(o=>{const st=(o&&o._start)||0;(Array.isArray(o?.images)?o.images:[]).forEach(im=>{const n=Math.round(num(im.n));if(n>=2&&n-1>st&&im.overlaps_previous===false)gaps.add(n)})});return [...gaps].sort((a,b)=>a-b)}
 const sampleErr=e=>({no_key:'Önce Ayarlar\'dan API anahtarını gir.',bad_key:'API anahtarı geçersiz. Ayarlar\'dan kontrol et.',no_credit:'API kredin bitmiş. Anthropic Console\'dan kredi yükle.',rate_limited:'Çok sık istek gönderildi, bir dakika sonra dene.',invalid_json:'Cevabı çözemedim. Bir kez daha dene; olmazsa Ayarlar → "Son okuma cevabını kopyala" ile bana gönder.',network:'İnternet bağlantısı yok gibi görünüyor.',image_rejected:'Bu görüntü açılamadı. Ekran görüntüsü ya da JPEG fotoğraf yükle.'})[e?.code]||'Okuma başarısız: '+(e?.message||'hata');
-const TX_SCHEMA=`{"merchant":"işyeri/açıklama aynen","amount":"tutar ekranda yazdığı gibi, metin olarak, ör. \\"2.487,50\\"","date":"YYYY-MM-DD","income":false,"installments":1,"installment_no":1,"total_amount":"taksitli işlemin TOPLAM tutarı satırda ayrıca yazıyorsa (ör. parantez içinde) metin olarak, yoksa boş","holder":"satır bir kart sahibi bölümünün altındaysa o kişinin adı, yoksa boş","category":"listeden kategori ya da null"}`;
+const TX_SCHEMA=`{"merchant":"işyeri/açıklama aynen","amount":"tutar ekranda yazdığı gibi, metin olarak, ör. \\"2.487,50\\"","date":"YYYY-MM-DD","income":false,"installments":1,"installment_no":1,"total_amount":"taksitli işlemin TOPLAM tutarı satırda ayrıca yazıyorsa (ör. parantez içinde) metin olarak, yoksa boş","holder":"satır bir kart sahibi bölümünün altındaysa o kişinin adı, yoksa boş","category":"listeden kategori ya da null","currency":"TRY, USD ya da EUR: amount hangi para biriminde","amount_try":"yabancı para satırında TL karşılığı da yazıyorsa metin olarak, yoksa boş"}`;
 const txRules=()=>`Bugün ${today()}. Yıl yoksa bugünden önceki en yakın tarihi kullan; "Bugün", "Dün" ifadelerini tarihe çevir.
 Kategori listesi: ${catPromptList().join(', ')}.
-amount her zaman pozitif TL. İade/para girişi ise income true. Taksitli işlemde (ör. "(09/12)", "Taksit: 09/12", "6/5.taksit") installments toplam taksit sayısı (12), installment_no kaçıncı taksit (9); amount satırın tutar sütununda yazan tutardır, yani o ayın taksitidir, bölme ya da çarpma yapma. Kart borcu ödeme satırlarını, 0,00 TL satırlarını ve TL tutarı olmayan mil puan, ParafPara, chip-para gibi puan satırlarını atla. Ekstrede "**** 1234 AD SOYAD Harcamaları" gibi kart sahibi başlıkları varsa altındaki satırların holder alanına o adı yaz. Görüntüler aynı listenin kaydırılmış parçalarıysa üst üste binen satırları bir kez yaz.`;
+amount her zaman pozitif ve satırda yazan para biriminde. Satır dolar ya da euro ise ($, USD, €, EUR; ekstredeki "Döviz/USD/EUR harcamaları" bölümü de) currency alanına USD ya da EUR yaz, amount o yabancı tutardır, TL'ye çevirme; yanında TL karşılığı yazıyorsa amount_try'a yaz. TL satırlarında currency TRY. İade/para girişi ise income true. Taksitli işlemde (ör. "(09/12)", "Taksit: 09/12", "6/5.taksit") installments toplam taksit sayısı (12), installment_no kaçıncı taksit (9); amount satırın tutar sütununda yazan tutardır, yani o ayın taksitidir, bölme ya da çarpma yapma. Kart borcu ödeme satırlarını, 0,00 tutarlı satırları ve para tutarı olmayan mil puan, ParafPara, chip-para gibi puan satırlarını atla. Ekstrede "**** 1234 AD SOYAD Harcamaları" gibi kart sahibi başlıkları varsa altındaki satırların holder alanına o adı yaz. Görüntüler aynı listenin kaydırılmış parçalarıysa üst üste binen satırları bir kez yaz.`;
 /* işyeri adının sonundaki taksit etiketi: "(1/3)", "1/3", "TAKSIT 2/6", "2/6 TAKSIT", "2/6.taksit". Ad olarak saklanmaz; taksit bilgisi ayrı tutulur */
 const INST_RX=/[\s\-·,]*[\(\[]?\s*(?:TAKS[İI]T\s*:?\s*)?(\d{1,2})\s*\/\s*(\d{1,2})\s*\.?\s*(?:TAKS[İI]T)?\s*[\)\]]?\s*$/i;
 function stripInst(m){m=String(m||'');const x=m.match(INST_RX);if(!x)return {name:m.trim(),no:0,n:0};const a=+x[1],b=+x[2];
@@ -3221,6 +3250,9 @@ function stripInst(m){m=String(m||'');const x=m.match(INST_RX);if(!x)return {nam
 /* geçmişe dönük: kayıtlı harcamaların adındaki taksit etiketini temizle (bir kez, kayıtlar değişmez sadece ad) */
 let _fin=false;function fixInstNames(){if(_fin||!S.tx)return;_fin=true;const L=[];txAll().forEach(t=>{if(!t.merchant)return;const s=stripInst(t.merchant);if(!s.n||!s.name)return;const o={...t,merchant:s.name};if(!(t.installments>1))o.instLabel=`${s.no}/${s.n}`;L.push(o)});if(L.length)saveTx(L).catch(()=>{})}
 function holderPerson(h){if(!h)return null;const k=asciiUp(h);const p=S.persons.find(p=>k.includes(asciiUp(p.name.split(' ')[0])));return p?.id||null}
+const normCcy=x=>{const s=String(x||'').toUpperCase();return /USD|\$|DOLAR/.test(s)?'USD':/EUR|€|AVRO/.test(s)?'EUR':'TRY'};
+const CSYM=c=>c==='EUR'?'€':c==='USD'?'$':'₺';
+const fxF=(v,c)=>`${nf2.format(v||0)} ${CSYM(c)}`;
 function rowFromAI(r,src,isCard){
   const si=stripInst(r.merchant);if(si.n&&si.name){r={...r,merchant:si.name};if(!(num(r.installments)>1)){r.installments=si.n;r.installment_no=si.no}}
   const inst=Math.max(1,Math.round(num(r.installments)||1)),no=Math.max(1,Math.round(num(r.installment_no)||1));
@@ -3230,6 +3262,7 @@ function rowFromAI(r,src,isCard){
   const m=matchMerchant(r.merchant);let ai=parseCat(r.category);if(!m&&/EMEKLILIK|\bBES\b|KATKI PAYI/.test(asciiUp(r.merchant||'')))ai={category:'Kişisel',sub:'BES'};const hp=holderPerson(r.holder);
   const row={merchant:String(r.merchant||'Bilinmeyen').trim(),amount:r2(amount),per:r2(per),no,date,inst,...extra,kind:r.income?(isCard?'iade':'gelir'):'gider',
     cat:m?catVal(m.category,m.sub):(ai?catVal(ai.category,ai.sub):catVal('Diğer','')),personId:hp||cardById(srcParse(src).cardId)?.holderId||ME,known:!!m,remember:!m,src,source:'Diğer'};
+  {const cur=normCcy(r.currency);if(cur!=='TRY'){const orig=row.amount;const tl=Math.abs(trAmount(r.amount_try));const rate=tl>0&&orig>0?tl/orig:curRate(cur);Object.assign(row,{origCur:cur,origAmt:orig,fxRate:r2(rate*10000)/10000,amount:r2(orig*rate),per:r2(row.per*rate)})}}
   row.dup=dupState(row);row.on=row.dup!=='dup';
   /* daha önce eklenmişse: kayıttaki kişi ve kategori gösterilir (Fatih'in harcaması "benim" görünmesin) */
   const ex=row._dupOf;delete row._dupOf;const sm=row._simOf;delete row._simOf;
@@ -3283,8 +3316,8 @@ async function runStmt(fd){DUPUSED=new Set();
     const inP=c=>!open&&hasDays(card)?(c.pcut||cutFor(card,c.pdate))===end:(c.pdate>=start&&c.pdate<=end);
     const cands=(()=>{const g={},out=[];livePortions().filter(p=>p.cardId===card.id&&p.pdate>=addDays(start,-5)&&p.pdate<=addDays(end,3)).forEach(p=>{if(p.groupId){const k=p.groupId+'#'+p.pi;if(!g[k]){g[k]={...p,pamount:0,used:false};out.push(g[k])}g[k].pamount+=p.pamount}else out.push({...p,used:false})});return out})();
     const matched=[],missing=[];const src='c:'+card.id;
-    rows.forEach(r=>{const shown=Math.abs(trAmount(r.amount)),sign=r.income?-1:1,n=Math.max(1,Math.round(num(r.installments)||1));const dt=iso(r.date)||end;let best=null,bs=1e9;
-      cands.forEach(c=>{if(c.used||Math.abs(c.pamount-sign*shown)>0.02)return;const dd=Math.abs(daysBetween(c.pdate,dt));if(dd>(n>1?400:4))return;const sc=dd+(firstWord(c.merchant)===firstWord(r.merchant)?0:3);if(sc<bs){bs=sc;best=c}});
+    rows.forEach(r=>{const shown=Math.abs(trAmount(r.amount)),sign=r.income?-1:1,n=Math.max(1,Math.round(num(r.installments)||1));const dt=iso(r.date)||end;let best=null,bs=1e9;const rc=normCcy(r.currency);
+      cands.forEach(c=>{if(c.used)return;if(rc!=='TRY'?!(c.origCur===rc&&Math.abs(Math.abs(c.origAmt)-shown)<=0.02&&Math.sign(c.pamount)===sign):Math.abs(c.pamount-sign*shown)>0.02)return;const dd=Math.abs(daysBetween(c.pdate,dt));if(dd>(n>1?400:4))return;const sc=dd+(firstWord(c.merchant)===firstWord(r.merchant)?0:3);if(sc<bs){bs=sc;best=c}});
       if(best){best.used=true;matched.push({r,c:best})}else{const row=rowFromAI({...r,date:dt},src,true);if(n>1&&row.instDone)row.nextDate=end;row.on=true;row.dup=null;missing.push(row)}});
     const extras=cands.filter(c=>!c.used&&inP(c));
     RV={mode:'stmt',open,rows:missing,card,start,end,due:open?null:iso(meta.due_date),nextCut:open?null:iso(meta.next_cut),nextDue:open?null:iso(meta.next_due),limit:trAmount(meta.limit)||null,bankTotal:meta.total!=null?trAmount(meta.total):null,matched,extras,nRows:rows.length,appTotal:cands.filter(inP).reduce((a,c)=>a+c.pamount,0),carryIn:open&&hasDays(card)?(stmt(card,cutFor(card,addDays(lastCut(card),1))).carryIn||0):0};
@@ -3294,7 +3327,8 @@ async function runStmt(fd){DUPUSED=new Set();
 function rvRow(r,i){
   const mine=r.personId===ME&&r.kind!=='gelir';const shown=r.inst>1?r.amount/r.inst:r.amount;
   return `<div class="rv ${r.personId!==ME?'oth':!r.known&&mine?'new':''} ${r.on?'':'off'}">
-    <div class="h"><input class="cb" type="checkbox" id="rv_on_${i}" data-rv="${i}" data-f="on" ${r.on?'checked':''} aria-label="Dahil et"><div class="main">${esc(r.merchant)}</div><b class="amt ${r.kind!=='gider'?'plus':''}">${r.kind!=='gider'?'+':''}${TL2(shown)}</b></div>
+    <div class="h"><input class="cb" type="checkbox" id="rv_on_${i}" data-rv="${i}" data-f="on" ${r.on?'checked':''} aria-label="Dahil et"><div class="main">${esc(r.merchant)}</div><b class="amt ${r.kind!=='gider'?'plus':''}">${r.kind!=='gider'?'+':''}${r.origCur?fxF(r.origAmt,r.origCur)+' <small class="muted" style="font-weight:400">≈ '+TL2(shown)+'</small>':TL2(shown)}</b></div>
+    ${r.origCur?`<div class="two"><label class="mini">Tutar (${CSYM(r.origCur)})<input type="number" step="0.01" inputmode="decimal" data-rv="${i}" data-f="origAmt" value="${r.origAmt}"></label><label class="mini">Kur (1 ${CSYM(r.origCur)} = ₺)<input type="number" step="0.0001" inputmode="decimal" data-rv="${i}" data-f="fxRate" value="${r.fxRate||''}"></label></div>${r.fxRate>0?'':'<div class="small" style="color:var(--warn);font-weight:600">Kuru yaz, TL karşılığı ona göre hesaplanır.</div>'}<div class="small muted">${r.origCur==='EUR'?'Euro':'Dolar'} harcaması: kartta ${r.origCur==='EUR'?'euro':'dolar'} borcu olarak ayrı tutulur.</div>`:''}
     ${r.dup==='dup'?`<div class="small" style="color:var(--warn);font-weight:600">Zaten eklenmiş${r.dupWho&&r.dupWho!==ME?` · ${esc(personName(r.dupWho))} harcaması olarak`:r.dupWho===ME?' · senin harcaman olarak':''}, işaretini kaldırdım.</div>`:r.dup==='similar'?`<div class="small" style="color:var(--warn);font-weight:600">Benzer bir kayıt var${r.simWho&&r.simWho!==ME?` (${esc(personName(r.simWho))} harcaması)`:''}, kontrol et.</div>`:''}
     ${r.inst>1?`<div class="small" style="color:var(--accent);font-weight:600">Taksit ${(r.instDone||0)+1}/${r.inst} · aylık ${TL2(r.amount/r.inst)} · toplam ${TL2(r.amount)}${r.instDone?` · ${r.inst-r.instDone} taksit kaldı`:''}</div>`:''}
     <div class="two"><label class="mini">${r.inst>1?'Aylık taksit (₺)':'Tutar (₺)'}<input type="number" step="0.01" inputmode="decimal" id="rv_amt_${i}" data-rv="${i}" data-f="amount" value="${r2(r.inst>1?r.amount/r.inst:r.amount)}"></label><label class="mini">Tarih<input type="date" id="rv_date_${i}" data-rv="${i}" data-f="date" value="${r.date}"></label></div>
@@ -3328,8 +3362,9 @@ async function saveReview(){
     if(mine&&r.remember&&!r.known){const key=normKey(r.merchant);if(key){S.merch[key]={category:c.category,sub:c.sub};learned=true}}
     const base={type:'gider',date:r.date,merchant:r.merchant,...ps,inst:r.inst||1,nextDate:r.nextDate,instDone:r.instDone,via:RV.mode,ts:ts+i,...pin};
     const sign=r.kind==='iade'?-1:1;const n=r.inst||1;const share=r.splitP&&r.splitAmt>0?Math.min(r.splitAmt*n,r.amount):0;
-    if(share>0&&r.splitP!==r.personId){const gid=newId();return [clean({...base,id:newId(),groupId:gid,amount:sign*r2(r.amount-share),personId:r.personId,category:mine?c.category:'',sub:mine?c.sub:''}),clean({...base,id:newId(),groupId:gid,amount:sign*r2(share),personId:r.splitP,category:'',sub:''})].filter(t=>Math.abs(t.amount)>0.004)}
-    return [clean({...base,id:newId(),amount:sign*r.amount,category:mine?c.category:'',sub:mine?c.sub:'',personId:r.personId})];
+    const fx=v=>r.origCur&&r.amount>0?{origCur:r.origCur,origAmt:r2(r.origAmt*v/r.amount),fxRate:r.fxRate}:{};
+    if(share>0&&r.splitP!==r.personId){const gid=newId();return [clean({...base,...fx(r.amount-share),id:newId(),groupId:gid,amount:sign*r2(r.amount-share),personId:r.personId,category:mine?c.category:'',sub:mine?c.sub:''}),clean({...base,...fx(share),id:newId(),groupId:gid,amount:sign*r2(share),personId:r.splitP,category:'',sub:''})].filter(t=>Math.abs(t.amount)>0.004)}
+    return [clean({...base,...fx(r.amount),id:newId(),amount:sign*r.amount,category:mine?c.category:'',sub:mine?c.sub:'',personId:r.personId})];
   });
   const info=RV;
   try{
@@ -3463,7 +3498,7 @@ document.addEventListener('click',async e=>{
     case 'ftall':{const i=document.getElementById('ftUnits');if(i){i.value=el.dataset.v;ftCalc()}break}
     case 'fundmove':{const t=S.tx.find(x=>x.id===id);if(!t)break;const f=S.accounts.find(a=>a.id===t.fundId);openSheet(head(t.fund==='buy'?'Fon alışı':'Fon satışı')+`<section class="sec"><div class="sumline"><span>Tarih</span><b>${fmtDY(t.date)}</b></div><div class="sumline"><span>Adet × fiyat</span><b>${nf6.format(t.units)} × ${nf6.format(t.uprice)} ₺</b></div>${t.fund==='sell'&&num(t.tax)>0?`<div class="sumline"><span>Brüt</span><b>${TL(t.gross)}</b></div><div class="sumline"><span>Stopaj</span><b>−${TL(t.tax)}</b></div>`:''}<div class="sumline"><span>${t.fund==='sell'?'Hesaba geçen':'Tutar'}</span><b>${TL(t.amount)}</b></div><div class="sumline"><span>${t.fund==='buy'?'Çekilen hesap':'Geçen hesap'}</span><b>${esc(t.fund==='buy'?t.account:t.toAccount)}</b></div></section><button class="btn danger" style="width:100%;margin-top:12px" data-act="fundmovedel" data-id="${t.id}" data-f="${f?.id||''}">Bu kaydı sil</button><p class="small muted">Silersen hesap ve fon eski haline döner.</p>`);break}
     case 'fundmovedel':{if(armed(el,'Kayıt silinir. Tekrar dokun')){await saveTx([],[id]);const fid=el.dataset.f;toast('Silindi');if(fid)setTimeout(()=>fundSheet(fid),250);else closeSheet()}break}
-    case 'paycard':openSheet(formPayCard(id));break;
+    case 'paycard':openSheet(formPayCard(id,undefined,undefined,el.dataset.cur));break;
     case 'manstmt':openSheet(formManStmt(id,el.dataset.cut));break;
     case 'cutcard':openSheet(formCutCard(id,el.dataset.cut));break;
     case 'cutapply':{const P=CUTPLAN;if(!P)break;const c=cardById(P.cardId);const ids=new Set(P.groups.flatMap(x=>x.ids));const mv=S.tx.filter(t=>ids.has(t.id)).map(t=>({...t,stmtCut:P.nc}));if(mv.length)await saveTx(mv);await cutConfirm(c,P.cut);CUTPLAN=null;
@@ -3769,7 +3804,7 @@ document.addEventListener('change',e=>{
   if(t.id==='apiModel'){ls.set('kd_model',t.value);toast('Okuma kalitesi değişti');return}
   if(t.id==='targetDate'){if(t.value){ls.set('kd3_target',t.value);render()}return}
   if((t.name==='type'||t.id==='txPerson')&&t.closest('form[data-form="tx"]'))syncTxForm();
-  if(t.dataset?.rv!==undefined&&RV){const r=RV.rows[+t.dataset.rv],f=t.dataset.f;r[f]=t.type==='checkbox'?t.checked:(f==='amount'?r2(Math.abs(num(t.value))*(r.inst>1?r.inst:1)):t.value);if(f==='splitAmt')r.splitAmt=Math.abs(num(t.value));if(['on','kind','personId','amount','splitP','splitAmt'].includes(f))keepScroll(renderReview)}
+  if(t.dataset?.rv!==undefined&&RV){const r=RV.rows[+t.dataset.rv],f=t.dataset.f;r[f]=t.type==='checkbox'?t.checked:(f==='amount'?r2(Math.abs(num(t.value))*(r.inst>1?r.inst:1)):t.value);if(f==='splitAmt')r.splitAmt=Math.abs(num(t.value));if(f==='origAmt'||f==='fxRate'){r[f]=Math.abs(num(t.value));r.amount=r2(r.origAmt*(r.fxRate||0))}if(['on','kind','personId','amount','splitP','splitAmt','origAmt','fxRate'].includes(f))keepScroll(renderReview)}
   if(t.dataset?.fi!==undefined&&RC){const it=RC.items[+t.dataset.fi],f=t.dataset.f;if(f==='on')it.on=t.checked;else if(['qty','unitPrice','lineTotal','discount'].includes(f)){it[f]=Math.abs(num(t.value));if(f==='qty'||f==='unitPrice')it.lineTotal=r2(it.qty*it.unitPrice);if(f==='lineTotal'&&it.qty)it.unitPrice=r2(it.lineTotal/it.qty);it.warn=''}else it[f]=t.value;keepScroll(renderFis)}
   if(t.dataset?.fc&&RC){const f=t.dataset.fc;RC[f]=f==='total'?r2(num(t.value)):t.value;if(f==='total')keepScroll(renderFis)}
 });
@@ -3881,6 +3916,10 @@ document.addEventListener('submit',async e=>{
     case 'paycard':{const c=cardById(g('cardId'));const amt=num(g('amount'));if(amt<=0)return;const d=g('date')||today();await saveTx([{id:newId(),type:'transfer',amount:amt,date:d,account:g('account')||'',toCardId:c.id,merchant:`${c.name} borç ödemesi`,ts:Date.now(),via:'manuel'}]);
       const st=cardState(c);if(st&&!st.noDays&&!st.last.paid&&st.last.total>0.5&&amt>=st.last.total-1){const ex=S.stmts.find(x=>x.cardId===c.id&&x.cut===st.last.cut);await put({...(ex||{}),id:ex?.id,k:'stmt',cardId:c.id,cut:st.last.cut,paid:true})}
       closeSheet();toast('Ödeme kaydedildi');break}
+    case 'payfx':{const c=cardById(g('cardId'));const cur=g('cur');const orig=r2(num(g('orig'))),tl=r2(num(g('amount')));if(!(orig>0)||!(tl>0))return;const F=cardFx(c,cardState(c));const rate=F?.R[cur]?.rate||curRate(cur);const cardAmt=r2(orig*rate);
+      await saveTx([{id:newId(),type:'transfer',amount:tl,cardAmt,payCur:cur,payOrig:orig,date:g('date')||today(),account:g('account')||'',toCardId:c.id,merchant:`${c.name} ${cur==='EUR'?'euro':'dolar'} borcu ödemesi (${fxF(orig,cur)})`,ts:Date.now(),via:'manuel'}]);
+      const st=cardState(c);const D=debtSplit(c,st);if(D&&!st.last.paid&&st.last.total>0.5&&D.old<=1){const ex=S.stmts.find(x=>x.cardId===c.id&&x.cut===st.last.cut);await put({...(ex||{}),id:ex?.id,k:'stmt',cardId:c.id,cut:st.last.cut,paid:true})}
+      const kf=r2(tl-cardAmt);closeSheet();toast(`${fxF(orig,cur)} ödendi · hesabından ${TL2(tl)} çıktı${Math.abs(kf)>=1?` · kur farkı ${kf>0?'+':'−'}${TL2(Math.abs(kf))}`:''}`,6000);break}
     case 'crange':{cardRange[g('id')]={from:g('from')||'',to:g('to')||''};const c=cardById(g('id'));openSheet(head(esc(c.name))+cardBlock(c,cardState(c)));break}
     case 'paystmt':{const c=cardById(g('cardId'));const cut=g('cut');const amt=num(g('amount'));
       if(amt>0)await saveTx([{id:newId(),type:'transfer',amount:amt,date:today(),account:g('account')||'',toCardId:c.id,merchant:`${c.name} ekstre ödemesi`,ts:Date.now(),via:'manuel'}]);
