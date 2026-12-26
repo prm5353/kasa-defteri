@@ -675,7 +675,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v170';
+const APP_VER='v171';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -3534,7 +3534,8 @@ document.addEventListener('click',async e=>{
         <section class="sec"><div class="row tap" data-act="stmtcmp" data-id="${c.id}" data-per="open"><div class="main"><div class="t">Dönem içi (kesilmemiş harcamalar)</div><div class="s">Bankada <b>Dönem İçi</b> sekmesi · ${fmtD(addDays(kc&&!pc?kc:lc,1))} – bugün${pc?' (kesilecek ekstre dahil)':''}</div></div>${chev}</div>
         ${kc?`<div class="row tap" data-act="stmtcmp" data-id="${c.id}" data-per="last"><div class="main"><div class="t">Kesilen ekstre (${fmtD(kc)})</div><div class="s">Bankada <b>Ekstre</b> sekmesi · ${pc?'henüz onaylanmadı':'kesildi'}</div></div>${chev}</div>`:''}</section>
         <p class="small muted">İpucu: Önce kesilen ekstreyi karşılaştır, sonra dönem içini. İkisi de tutunca uygulama bankayla aynı olur.</p>`);break}
-    case 'ctab':{cardTab[id]=el.dataset.v;const c=cardById(id);const box=el.closest('.sec')||el.parentElement.parentElement;const w=el.closest('.ctabs');if(c&&w){const tmp=document.createElement('div');tmp.innerHTML=cardTabs(c,cardState(c));const nb=w.nextElementSibling;w.replaceWith(tmp.firstElementChild);if(nb&&nb.classList.contains('ctbody'))nb.replaceWith(tmp.lastElementChild)}break}
+    case 'ctab':{cardTab[id]=el.dataset.v;const c=cardById(id);const box=el.closest('.sec')||el.parentElement.parentElement;const strip=el.closest('.cstrip');const w=el.closest('.ctabs')||(strip&&strip.closest('.sec')?.querySelector('.ctabs'));
+      document.querySelectorAll(`.cstrip button[data-id="${id}"]`).forEach(b=>b.classList.toggle('on',b.dataset.v===el.dataset.v));if(c&&w){const tmp=document.createElement('div');tmp.innerHTML=cardTabs(c,cardState(c));const nb=w.nextElementSibling;w.replaceWith(tmp.firstElementChild);if(nb&&nb.classList.contains('ctbody'))nb.replaceWith(tmp.lastElementChild);if(strip){const nt=document.querySelector('#sheetBody .ctabs')||document.querySelector('.ctabs');nt?.scrollIntoView({behavior:'smooth',block:'start'})}}break}
     case 'stmtview':{const c=cardById(id);if(c)stmtSheet(c,el.dataset.cut);break}
     case 'cutok':{if(!armed(el,'Emin misin? Tekrar bas'))break;const c=cardById(id);const cut=el.dataset.cut;const ex=S.stmts.find(x=>x.cardId===id&&x.cut===cut);await put({...(ex||{}),id:ex?.id,k:'stmt',cardId:id,cut,due:ex?.due||dueFor(c,cut),confirmed:true,checked:true,paid:!!ex?.paid});toast(`${c.name} ekstresi kesildi · ${fmtD(cut)}`);openSheet(head(esc(c.name))+cardBlock(c,cardState(c)));break}
     case 'cardopen':{const c0=cardById(id);const s0=c0&&cardState(c0);const D0=s0&&debtSplit(c0,s0);cardTab[id]=s0&&!s0.noDays&&s0.last.cut&&!s0.last.paid&&D0&&D0.old>0.5&&daysBetween(s0.last.cut,today())<=15?'last':'cur'}openSheet(head(esc(cardById(id)?.name||'Kart'))+cardBlock(cardById(id),cardState(cardById(id))));break;

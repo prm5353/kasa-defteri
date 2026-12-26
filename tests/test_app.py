@@ -1448,7 +1448,9 @@ def main():
         check("yeni kesilmiş, ödenmemiş ekstre varsa kart 'Kesilen ekstre' sekmesiyle açılır", page.evaluate("cardTab['cke']") == "last" and page.locator("#sheetBody .cstrip button.on[data-v=last]").count() == 1)
         page.locator("#sheetBody .cstrip").screenshot(path="/tmp/kd_strip.png")
         page.click("#sheetBody .cstrip [data-v=cur]"); page.wait_for_timeout(300)
-        check("dönem içi kutusuna dokununca dönem içi açılır", page.evaluate("cardTab['cke']") == "cur")
+        check("dönem içi kutusuna dokununca dönem içi açılır (sekme ve liste değişir)", page.evaluate("cardTab['cke']") == "cur" and page.locator("#sheetBody .ctabs button.on[data-v=cur]").count() == 1 and page.locator("#sheetBody .cstrip button.on[data-v=cur]").count() == 1)
+        page.click("#sheetBody .cstrip [data-v=last]"); page.wait_for_timeout(300)
+        check("kesilen ekstre kutusuna dönünce o ekstrenin listesi açılır", page.locator("#sheetBody .ctabs button.on[data-v=last]").count() == 1 and "ekstresindeki harcamalar" in page.evaluate("document.querySelector('#sheetBody .ctbody').textContent"))
         page.evaluate("closeAll()")
 
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
