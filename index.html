@@ -674,7 +674,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v166';
+const APP_VER='v167';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1206,7 +1206,7 @@ function monthPlan(mk){
       const lid=`${pid}|${c.id}|${s.cut}`;
       if(L){const got=L.amt-L.left;if(L.left<=0.5){ins.push({alacak:true,k:'person',id:lid,pid,title:personName(pid),date:s.due,amount:L.amt,done:true,tag:c.name+' · alındı'});return}
         if(got>0.5)ins.push({alacak:true,k:'person',id:lid,pid,title:personName(pid),date:s.due,amount:got,done:true,tag:c.name+' · alındı'});
-        ins.push({alacak:true,k:'person',id:lid,pid,title:personName(pid),date:s.due,amount:L.left,done:false,tag:c.name+(got>0.5?' · kalan':'')});return}
+        ins.push({alacak:true,k:'person',id:lid,pid,title:personName(pid),date:s.due,amount:L.left,done:false,tag:c.name+(got>0.5?' · kalan':'')+(lineMix(L)?' · '+lineMix(L):'')});return}
       const got=S.tx.filter(x=>x.type==='tahsilat'&&x.personId===pid&&x.date.slice(0,7)===mk).reduce((q,x)=>q+x.amount,0);
       ins.push({alacak:true,k:'person',id:lid,pid,title:personName(pid),date:s.due,amount:a,done:got>=a-1,tag:c.name})});
   })});
@@ -1619,23 +1619,29 @@ function spendCatSheet(cat){
 function owedByDue(){
   /* kartı ben ödemiş olsam da kişinin payı, o bana ödeyene kadar durur: tüm dönemlerdeki payları topla (açık dönem dahil, gelecek taksitler hariç) */
   const lines=[];const t=today();S.cards.filter(hasDays).forEach(c=>{const st=cardState(c);if(!st)return;const g={};
-    livePortions().forEach(p=>{if(p.cardId!==c.id||p.personId===ME||!p.personId)return;const cut=p.pcut||cutFor(c,p.pdate);if(cut>st.open.cut)return;const k=p.personId+'|'+cut;(g[k]=g[k]||{pid:p.personId,cut,amt:0}).amt+=p.pamount});
-    Object.values(g).forEach(x=>{if(x.amt>0.5)lines.push({pid:x.pid,card:c,cut:x.cut,due:dueFor(c,x.cut),amt:x.amt,open:x.cut>=t})})});
+    livePortions().forEach(p=>{if(p.cardId!==c.id||p.personId===ME||!p.personId)return;const cut=p.pcut||cutFor(c,p.pdate);if(cut>st.open.cut)return;const k=p.personId+'|'+cut;const G=g[k]=g[k]||{pid:p.personId,cut,amt:0,tl:0,fx:{}};G.amt+=p.pamount;const f=portFx(p);if(f){const z=G.fx[f.cur]=G.fx[f.cur]||{orig:0,tl:0};z.orig+=f.amt;z.tl+=p.pamount}else G.tl+=p.pamount});
+    Object.values(g).forEach(x=>{if(x.amt>0.5){const lf={},rt={};Object.entries(x.fx).forEach(([k,z])=>{if(z.orig>0.005){lf[k]=z.orig;rt[k]=z.tl/z.orig}});lines.push({pid:x.pid,card:c,cut:x.cut,due:dueFor(c,x.cut),amt:x.amt,open:x.cut>=t,tl0:x.tl,lf0:lf,rt})}})});
   lines.sort((a,b)=>a.due.localeCompare(b.due));
   const out={};lines.forEach(l=>(out[l.pid]=out[l.pid]||{pid:l.pid,lines:[],got:0}).lines.push(l));
   const first=lines.length?lines.reduce((a,l)=>l.cut<a?l.cut:a,'9999'):null;
   /* basit kural: kişinin attığı para sadece işaretlendiği kalemi kapatır (forCard/forCut). Fazlası benim param olur, sonraki dönemin payından DÜŞÜLMEZ.
      Hangi kalem için olduğu yazılmamış eski ödemeler: ödeme gününün dönemi ve öncesindeki paylara, en eskiden başlayarak; sonraki döneme taşmaz. */
-  Object.values(out).forEach(o=>{o.lines.forEach(l=>l.left=l.amt);let tot=0;
+  Object.values(out).forEach(o=>{o.lines.forEach(l=>{l.left=l.amt;l.lt=Math.max(0,l.tl0);l.lf={...l.lf0}});let tot=0;
     S.tx.filter(x=>x.type==='tahsilat'&&x.personId===o.pid&&x.date>=addDays(START(),-40)).sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0)).forEach(x=>{let v=x.cardAlloc!=null?x.cardAlloc:x.amount;tot+=v;
       let ls=x.forCard?o.lines.filter(l=>l.card.id===x.forCard&&(x.forCut?l.cut===x.forCut:l.left>0.5)).slice(0,1):o.lines.filter(l=>l.left>0.5&&l.cut<=cutFor(l.card,x.date));
       /* ekstrenin kesim günü sonradan değiştiyse (ör. 20 Ara → 18 Ara) ödeme kaybolmasın: aynı kartta en yakın kesimdeki kaleme (10 gün içinde) sayılır */
       if(x.forCard&&x.forCut&&!ls.length){const n=o.lines.filter(l=>l.card.id===x.forCard).map(l=>[l,Math.abs(daysBetween(l.cut,x.forCut))]).filter(z=>z[1]<=10).sort((p,q)=>p[1]-q[1]);if(n.length)ls=[n[0][0]]}
-      for(const l of ls){const d=Math.min(v,l.left);l.left-=d;v-=d;if(v<=0.004)break}});
+      if(x.payCur){let w=num(x.payOrig);for(const l of ls){const d=Math.min(w,l.lf[x.payCur]||0);if(d>0){l.lf[x.payCur]-=d;l.left=Math.max(0,l.left-d*(l.rt[x.payCur]||0));w-=d}if(w<=0.004)break}return}
+      for(const l of ls){const d=Math.min(v,l.left);l.left-=d;v-=d;let r=d;const a=Math.min(r,l.lt);l.lt-=a;r-=a;for(const k of Object.keys(l.lf)){if(r<=0.004)break;const tv=l.lf[k]*(l.rt[k]||0);const q=Math.min(r,tv);if(l.rt[k]>0)l.lf[k]-=q/l.rt[k];r-=q}if(v<=0.004)break}});
+    o.lines.forEach(l=>{if(l.left<=0.5){l.lt=0;Object.keys(l.lf).forEach(k=>l.lf[k]=0)}});
     o.got=tot;o.left=o.lines.reduce((a,l)=>a+l.left,0)});
   _owAll=Object.values(out);return _owAll.filter(o=>o.left>0.5);
 }
 let _owAll=[];
+/* para birimine göre yazım: "5.000 ₺ + 200,00 €" (döviz yoksa sadece TL) */
+function curMix(tl,fx){const P=[];if(tl>0.5||!Object.values(fx||{}).some(v=>v>0.005))P.push(TL(tl));Object.entries(fx||{}).forEach(([k,v])=>{if(v>0.005)P.push(fxF(v,k))});return P.join(' + ')}
+const lineMix=l=>l&&Object.values(l.lf||{}).some(v=>v>0.005)?curMix(l.lt,l.lf):null;
+const owFx=o=>{const fx={};let tl=0;o.lines.forEach(l=>{tl+=l.lt||0;Object.entries(l.lf||{}).forEach(([k,v])=>fx[k]=(fx[k]||0)+v)});return Object.values(fx).some(v=>v>0.005)?curMix(tl,fx):null};
 /* aylık tabloda kişi payı: aldığım ödemeler düşülmüş kalan */
 function owedLeft(pid,cardId,cut){owedByDue();for(const o of _owAll)if(o.pid===pid)for(const l of o.lines)if(l.card.id===cardId&&l.cut===cut)return l;return null}
 /* kişilerden aldığım ama henüz karta yatırmadığım para: alınan − (karta yaptığım ödemelerden o kişinin payına düşen) */
@@ -1706,8 +1712,8 @@ function heldSection(){const H=heldMoney();if(!H.length)return '';const M=heldBy
     <div class="small muted" style="margin-top:6px">Kartın ödemesini yapınca "Karta ödeme yaptım" de; buradan düşer.</div></section>`}
 function owedSection(){const O=owedByDue();if(!O.length)return '';const tot=O.reduce((a,o)=>a+o.left,0);
   return `<section class="sec"><h2>Bana ödenecek kart payları<span class="sp"></span><span class="sum" style="color:var(--other)">${TL(tot)}</span></h2>
-    ${O.map(o=>`<div class="owe tap" data-act="person" data-id="${o.pid}"><div class="sumline" style="font-weight:700"><span>${esc(personName(o.pid))}</span><b>${TL(o.left)}</b></div>
-      ${o.lines.filter(l=>l.left>0.5).map(l=>`<div class="sumline small"><span class="muted">${esc(l.card.name)} · son ödeme ${fmtD(l.due)}${l.open?' · dönem açık':''}</span><b>${TL(l.left)}</b></div>`).join('')}
+    ${O.map(o=>`<div class="owe tap" data-act="person" data-id="${o.pid}"><div class="sumline" style="font-weight:700"><span>${esc(personName(o.pid))}</span><b>${owFx(o)||TL(o.left)}</b></div>
+      ${o.lines.filter(l=>l.left>0.5).map(l=>`<div class="sumline small"><span class="muted">${esc(l.card.name)} · son ödeme ${fmtD(l.due)}${l.open?' · dönem açık':''}</span><b>${lineMix(l)||TL(l.left)}</b></div>`).join('')}
       ${o.got>0.5?`<div class="small muted">${TL(o.got)} ödedi, düşüldü</div>`:''}</div>`).join('')}</section>`}
 /* ===== sayfa düzeni: her sekmede bölümleri gizle/göster ve sırala (catIcons.__layout, yedeğe girer) ===== */
 const LAYOUT_NAMES={ana:'Ana Sayfa',kart:'Kartlar',analiz:'Analiz'};
@@ -1914,9 +1920,10 @@ const accTypeLbl=t=>(ACC_TYPES.find(x=>x[0]===t)||[])[1]||'';
 function formAccount(){return head('Yeni hesap')+`<form data-form="account"><label class="f">Hesap adı<input id="accName2" name="name" required placeholder="ör. Ziraat, Nakit, Altın hesabı"></label><div class="two"><label class="f">Banka<input name="bank" placeholder="ör. Ziraat Bankası"></label><label class="f">Hesap türü<select name="atype">${ACC_TYPES.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label></div><label class="f">Şu anki bakiye (₺)<input id="accBal2" name="balance" type="number" step="0.01" inputmode="decimal"></label><button class="btn" type="submit">Ekle</button></form>`}
 
 /* ---------- kartlar ---------- */
-function splitRows(by,cardId,cut){
+function mixBy(items){const M={};(items||[]).forEach(p=>{const m=M[p.personId||ME]=M[p.personId||ME]||{tl:0,fx:{}};const f=portFx(p);if(f)m.fx[f.cur]=(m.fx[f.cur]||0)+f.amt;else m.tl+=p.pamount});return M}
+function splitRows(by,cardId,cut,items){const MX=items?mixBy(items):{};const amtOf=(p,v)=>{const m=MX[p];return m&&Object.values(m.fx).some(x=>Math.abs(x)>0.005)?`${curMix(m.tl,m.fx)}<small style="font-weight:400">toplam ≈ ${TL(v)}</small>`:TL(v)};
   const e=Object.entries(by).filter(([,v])=>Math.abs(v)>0.5).sort((a,b)=>(a[0]===ME?-1:b[0]===ME?1:b[1]-a[1]));
-  return e.length?`<div class="split">${e.map(([p,v])=>`<div class="row tap" data-act="stmtperson" data-card="${cardId}" data-cut="${cut}" data-p="${p}"><div class="main"><div class="t" style="font-weight:${p===ME?700:600}">${p===ME?'Benim harcamam':esc(personName(p))}</div></div><div class="amt" style="${p!==ME?'color:var(--other)':''}">${TL(v)}</div>${chev}</div>`).join('')}</div>`:'<div class="small muted">Harcama yok</div>';
+  return e.length?`<div class="split">${e.map(([p,v])=>`<div class="row tap" data-act="stmtperson" data-card="${cardId}" data-cut="${cut}" data-p="${p}"><div class="main"><div class="t" style="font-weight:${p===ME?700:600}">${p===ME?'Benim harcamam':esc(personName(p))}</div></div><div class="amt" style="${p!==ME?'color:var(--other)':''}">${amtOf(p,v)}</div>${chev}</div>`).join('')}</div>`:'<div class="small muted">Harcama yok</div>';
 }
 let cardReorder=false;
 function nextPay(c,st){if(!st)return null;const D=debtSplit(c,st);if(D){if(!st.last.paid&&D.old>0.5)return {amt:D.old,due:st.last.due,mine:st.last.by[ME]||0,kesik:true};return {amt:D.cur,due:st.open.due,mine:st.open.by[ME]||0,kesik:false}}
@@ -1992,7 +1999,7 @@ function cardBlock(c,st){
       ${lim?`<span class="k">${LI.shared?'Ortak limit ('+LI.group.map(x=>esc(x.name)).join(' + ')+')':'Limit'}</span><b>${TL(lim)}</b>${LI.shared?`<span class="k">Diğer kartın kullandığı</span><b style="color:var(--other)">${TL(others)}</b>`:''}<span class="k">Kullanılabilir</span><b style="color:var(--plus)">${TL(LI.avail)}</b>`:''}</div>
     ${fxBox(c,st)}
     ${lim?`<div class="bar" style="margin-top:6px"><i style="width:${Math.min(100,Math.max(0,st.debt)/lim*100)}%"></i>${LI.shared?`<i style="width:${Math.min(100,Math.max(0,others)/lim*100)}%;background:var(--other)"></i>`:''}</div>`:''}
-    ${st.noDays?`<div class="box"><span class="eyebrow">Kimin ne kadar harcadığı</span>${splitRows(T.by,c.id,'all')}</div>`:(()=>{const by={};curItems(c).forEach(p=>by[p.personId]=(by[p.personId]||0)+p.pamount);return `<div class="box"><span class="eyebrow">Kimin ne kadar harcadığı · bu dönem</span>${splitRows(by,c.id,'cur')}</div>`})()}
+    ${st.noDays?`<div class="box"><span class="eyebrow">Kimin ne kadar harcadığı</span>${splitRows(T.by,c.id,'all',T.billed)}</div>`:(()=>{const by={};curItems(c).forEach(p=>by[p.personId]=(by[p.personId]||0)+p.pamount);return `<div class="box"><span class="eyebrow">Kimin ne kadar harcadığı · bu dönem</span>${splitRows(by,c.id,'cur',curItems(c))}</div>`})()}
     ${!st.noDays&&st.open.total>0.5&&st.open.cut<today()?periodBox(c,st.open,false):''}
     ${!st.noDays?cardTabs(c,st):''}
     ${cardStatsBox(c,st)}
@@ -2030,7 +2037,7 @@ function periodBox(c,s,kesik){const mine=s.by[ME]||0;const oth=Object.entries(s.
   return `<div class="box${pend?' pendcut':''}">${pend?`<div class="banner warn" style="margin:0 0 10px"><span>Kesim günü (${fmtD(s.cut)}) geçti, ekstre <b>henüz kesilmedi</b>. Bankadaki ekstreyle karşılaştır, sonra kes. Kesmeden önce eksikleri ekleyebilirsin.</span></div>
       <button class="btn" style="width:100%;margin-bottom:8px" data-act="cutcard" data-id="${c.id}" data-cut="${s.cut}">✂ Kartı kes</button>`:''}<div class="sumline"><span>${kesik?`Kesilen ekstre (${fmtD(s.cut)})`:pend?`Kesilecek ekstre (${fmtD(s.cut)})`:`Bu dönem (kesim ${fmtD(s.cut)})`}</span><b>${TL(s.total)}</b></div>${kesik&&D&&D.old<s.total-0.5?`<div class="sumline"><span style="font-weight:700">Ödenmeyen kalan</span><b style="color:var(--warn)">${TL(D.old)}</b></div>`:''}
     <div class="sumline"><span style="font-weight:700">Benim payım</span><b style="color:var(--accent)">${TL(mine)}</b></div>
-    ${oth.map(([p,v])=>`<div class="sumline"><span>${esc(personName(p))}</span><b style="color:var(--other)">${TL(v)}</b></div>`).join('')}
+    ${(()=>{const MX=mixBy(s.items);const mx=p=>{const m=MX[p];return m&&Object.values(m.fx).some(x=>Math.abs(x)>0.005)?curMix(m.tl,m.fx):null};return (mx(ME)?`<div class="small muted" style="text-align:right;margin-top:-4px">${mx(ME)}</div>`:'')+oth.map(([p,v])=>`<div class="sumline"><span>${esc(personName(p))}</span><b style="color:var(--other)">${mx(p)?mx(p)+` <small class="muted" style="font-weight:400">≈ ${TL(v)}</small>`:TL(v)}</b></div>`).join('')})()}
     ${s.manual!=null?`<div class="small muted">Bankanın kestiği tutar elle girildi${s.carryOut>0.5?` · uygulamadaki ${TL(s.carryOut)} fazlası sonraki ekstreye geçti`:''}</div>`:''}${s.carryIn>0.5?`<div class="small muted">Önceki ekstreden geçen ${TL(s.carryIn)} dahil (bankada bu dönemde görünmez). Bankada yoksa <button class="linkbtn" data-act="stmtcmp" data-id="${c.id}" data-per="last">kesilen ekstreyi karşılaştır</button>, fazla kaydı sil.</div>`:''}
     <div class="sumline"><span>Son ödeme</span><b>${fmtD(s.due)}</b></div>${kesik?`<button class="btn sm ${s.manual!=null?'ghost':''}" style="width:100%;margin:6px 0" data-act="manstmt" data-id="${c.id}" data-cut="${s.cut}">${s.manual!=null?'Kesin ekstre tutarını değiştir':'Bankanın kestiği ekstre tutarını gir'}</button>`:''}${kesik?(s.checked?'<span class="chip ok">Ekstre yüklendi, bu harcamalar yeni döneme karışmaz</span>':'<div class="small muted">Ekstreyi yüklersen içindeki harcamalar bu ekstreye sabitlenir.</div>'):bankCmpLine(c,s)}</div>`}
 /* ===== KARTI KES: kesim günü gelince bankanın kestiği tutar girilir.
@@ -3180,7 +3187,11 @@ function delAssetSheet(a){const bt=S.tx.find(t=>t.assetId===a.id&&t.assetBuy);
     <p class="small muted">Altını bozdurduysan silme; "Boz / sat"ı kullan, eline geçen para hesaba eklensin.</p>`)}
 function formPrices(){const P=S.prices||{};return head('Fiyatları güncelle')+`<form data-form="prices"><div class="two">${PRICED.map(k=>[k,ASSET_TYPES[k]]).map(([k,l])=>`<label class="f">${l} (₺)<input id="pr_${k}" name="${k}" type="number" step="0.01" value="${P[k]??''}"></label>`).join('')}</div><button class="btn" type="submit">Kaydet</button></form>`}
 function formPay(pid,pre,tg){const L=personLedger(pid);const opts=[];const one=!!tg||pre!=null;if(!tg){owedByDue();const ln=_owAll.find(o=>o.pid===pid)?.lines.find(l=>l.left>0.5);if(ln){tg={cardId:ln.card.id,cut:ln.cut};if(pre==null)pre=ln.left}}const tc=tg?cardById(tg.cardId):null;if(pre>0.5)opts.push([tc?`${tc.name} payı`:'Bu ayki payı',pre]);if(!opts.length&&L.bal>0.5)opts.push(['Toplam borcu',L.bal]);/* bir kaleme dokunulduysa sadece o kalemin tutarı: kafa karıştıran "toplam borç" seçeneği yok */const def=opts.length?opts[0][1]:'';
-  return head(`${esc(personName(pid))} ödedi${tc?' · '+esc(tc.name):''}`)+`<form data-form="pay"><input type="hidden" name="personId" value="${pid}">${tc?`<input type="hidden" name="forCard" value="${tc.id}"><input type="hidden" name="forCut" value="${esc(tg.cut||'')}"><div class="small muted" style="margin:0 0 8px">Bu ödeme <b>${esc(tc.name)}</b> kartındaki ${fmtD(dueFor(tc,tg.cut))} kalemini kapatır. Fazla atarsa fazlası senin paran olur; sonraki dönemin payından düşülmez.</div>`:''}${opts.length?`<div class="payopts">${opts.map(([l,v],i)=>`<button type="button" data-act="payamt" data-v="${r2(v)}" class="${i?'':'on'}"><span>${l}</span><b>${TL2(v)}</b></button>`).join('')}<button type="button" data-act="payamt" data-v=""><span>Bir kısmı</span><b>tutarı yaz</b></button></div>`:''}<div class="two"><label class="f">Tutar (₺)<input id="payAmt" name="amount" type="number" step="any" inputmode="decimal" required value="${def!==''?r2(def):''}"></label><label class="f">Tarih<input id="payDate" name="date" type="date" value="${today()}"></label></div><label class="f">Hangi hesaba geldi<select id="payAcc" name="account">${accOpts(S.accounts[0]?.name||'')}</select></label><p class="small muted" style="margin:0 0 8px">Bir kısmını yazarsan kalanı tabloda bekler.</p><button class="btn" type="submit">Kaydet</button></form>${tc&&tg.cut?(()=>{const L=livePortions().filter(p=>p.cardId===tc.id&&p.personId===pid&&(p.pcut||cutFor(tc,p.pdate))===tg.cut).sort((a,b)=>b.pdate.localeCompare(a.pdate));const tot=L.reduce((a,p)=>a+p.pamount,0);
+  return head(`${esc(personName(pid))} ödedi${tc?' · '+esc(tc.name):''}`)+`<form data-form="pay"><input type="hidden" name="personId" value="${pid}">${tc?`<input type="hidden" name="forCard" value="${tc.id}"><input type="hidden" name="forCut" value="${esc(tg.cut||'')}"><div class="small muted" style="margin:0 0 8px">Bu ödeme <b>${esc(tc.name)}</b> kartındaki ${fmtD(dueFor(tc,tg.cut))} kalemini kapatır. Fazla atarsa fazlası senin paran olur; sonraki dönemin payından düşülmez.</div>`:''}${opts.length?`<div class="payopts">${opts.map(([l,v],i)=>`<button type="button" data-act="payamt" data-v="${r2(v)}" class="${i?'':'on'}"><span>${l}</span><b>${TL2(v)}</b></button>`).join('')}<button type="button" data-act="payamt" data-v=""><span>Bir kısmı</span><b>tutarı yaz</b></button></div>`:''}${(()=>{owedByDue();const ln=tc&&tg?.cut?_owAll.find(o=>o.pid===pid)?.lines.find(l=>l.card.id===tc.id&&l.cut===tg.cut):null;const fx=ln?Object.entries(ln.lf||{}).filter(([,v])=>v>0.005):[];if(!fx.length)return '';
+      return `<div class="box" style="margin-bottom:8px"><div class="sumline"><span>TL payı</span><b>${TL2(ln.lt)}</b></div>${fx.map(([k,v])=>`<div class="sumline"><span>${k==='EUR'?'Euro':'Dolar'} payı</span><b>${fxF(v,k)}</b></div>`).join('')}</div>
+      <div class="f"><span class="lbl2">Ne olarak ödedi?</span>${chipPick('payCur',[['TRY','TL'],...fx.map(([k])=>[k,k==='EUR'?'Euro (€)':'Dolar ($)'])],'TRY')}</div>
+      <label class="f" id="payOrigBox" hidden><span>Ödediği döviz tutarı · kısmi de olur</span><input id="payOrig" name="payOrig" type="number" step="any" inputmode="decimal" placeholder="${fx.map(([k,v])=>nf2.format(v)+' '+CSYM(k)).join(' / ')}"></label>`})()}
+    <div class="two"><label class="f"><span id="payAmtL">Tutar (₺)</span><input id="payAmt" name="amount" type="number" step="any" inputmode="decimal" required value="${def!==''?r2(def):''}"></label><label class="f">Tarih<input id="payDate" name="date" type="date" value="${today()}"></label></div><label class="f">Hangi hesaba geldi<select id="payAcc" name="account">${accOpts(S.accounts[0]?.name||'')}</select></label><p class="small muted" style="margin:0 0 8px">Bir kısmını yazarsan kalanı tabloda bekler.</p><button class="btn" type="submit">Kaydet</button></form>${tc&&tg.cut?(()=>{const L=livePortions().filter(p=>p.cardId===tc.id&&p.personId===pid&&(p.pcut||cutFor(tc,p.pdate))===tg.cut).sort((a,b)=>b.pdate.localeCompare(a.pdate));const tot=L.reduce((a,p)=>a+p.pamount,0);
       return L.length?`<section class="sec" style="margin-top:12px"><h2>Nerede ne harcadı<span class="sp"></span><b>${TL(tot)}</b></h2><div class="small muted" style="margin:-4px 0 6px">${esc(tc.name)} · ${fmtD(tg.cut)} ekstresi · son ödeme ${fmtD(dueFor(tc,tg.cut))}</div>${L.map(p=>txRow({...p,amount:p.pamount,_portion:p.pn>1?`${p.pi}/${p.pn}`:'',_date:true})).join('')}</section>`:''})():''}${pre!=null?`<button class="btn ghost" style="width:100%;margin-top:10px" data-act="person" data-id="${pid}">Kişi ayrıntısı</button>`:''}`}
 function formOpening(pid){const p=S.persons.find(x=>x.id===pid);return head(`${esc(p.name)} · açılış bakiyesi`)+`<form data-form="opening"><input type="hidden" name="id" value="${pid}"><p class="small muted" style="margin:0">Bugünkü gerçek borcunu yaz; bundan sonraki harcama ve ödemeleri ben eklerim.</p><div class="two"><label class="f">Sana borcu (₺)<input id="opAmt" name="opening" type="number" step="0.01" value="${p.opening||0}"></label><label class="f">Tarih<input id="opDate" name="since" type="date" value="${p.since||START()}"></label></div><button class="btn" type="submit">Kaydet</button></form>`}
 function settingsSheet(){
@@ -3544,7 +3555,8 @@ document.addEventListener('click',async e=>{
     case 'catnewform':{const m=el.dataset.m||'';document.querySelector('#catpop .popcard').innerHTML=`<div class="pophead"><button class="x" data-act="${m?'catmain':'catback'}" data-m="${esc(m)}" aria-label="Geri">‹</button><b style="flex:1">${m?esc(m)+' · yeni alt başlık':'Yeni kategori'}</b></div><form data-form="catnew">${m?`<input type="hidden" name="main" value="${esc(m)}"><label class="f">Alt başlık adı<input class="inp" name="sub" required autofocus></label>`:`<label class="f">Kategori adı<input class="inp" name="main" required autofocus></label><label class="f">Alt başlık (isteğe bağlı)<input class="inp" name="sub"></label>`}<button class="btn" type="submit">Ekle ve seç</button></form>`;setTimeout(()=>document.querySelector('#catpop input:not([type=hidden])')?.focus(),50);break}
     case 'catdelsub':if(armed(el,'Sil?')){const t=catTree();t[el.dataset.m]=(t[el.dataset.m]||[]).filter(x=>x!==el.dataset.s);await saveTree(t);settingsSheet()}break;
     case 'catdelmain':if(armed(el,'Emin misin? Tekrar dokun')){const t=catTree();delete t[el.dataset.m];await saveTree(t);settingsSheet();toast('Silindi. Eski kayıtların adı korunur.')}break;
-    case 'pick':{const f=el.closest('form')||document;const inp=f.querySelector(`input[type=hidden][name="${el.dataset.name}"]`);if(inp)inp.value=el.dataset.v;el.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));break}
+    case 'pick':{const f=el.closest('form')||document;const inp=f.querySelector(`input[type=hidden][name="${el.dataset.name}"]`);if(inp)inp.value=el.dataset.v;el.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));
+      if(el.dataset.name==='payCur'){const fx=el.dataset.v!=='TRY';const bx=document.getElementById('payOrigBox');if(bx)bx.hidden=!fx;const l=document.getElementById('payAmtL');if(l)l.textContent=fx?'Hesabına geçen TL':'Tutar (₺)';if(fx)document.getElementById('payOrig')?.focus()}break}
     case 'search':searchSheet();break;
     case 'gsf':gsFilter=el.dataset.v;document.querySelectorAll('[data-act="gsf"]').forEach(b=>b.classList.toggle('on',b===el));fillSearch();break;
     case 'bankcmp':openSheet(formBankCmp(id));break;
@@ -3805,6 +3817,7 @@ document.addEventListener('change',e=>{
   if(t.id==='apiModel'){ls.set('kd_model',t.value);toast('Okuma kalitesi değişti');return}
   if(t.id==='targetDate'){if(t.value){ls.set('kd3_target',t.value);render()}return}
   if((t.name==='type'||t.id==='txPerson')&&t.closest('form[data-form="tx"]'))syncTxForm();
+  if(t.id==='payOrig'){const f=t.closest('form');const pc=f?.querySelector('input[name=payCur]')?.value;const a=document.getElementById('payAmt');if(a&&pc&&pc!=='TRY'&&curRate(pc)>0)a.value=r2(num(t.value)*curRate(pc))}
   if(t.dataset?.rv!==undefined&&RV){const r=RV.rows[+t.dataset.rv],f=t.dataset.f;r[f]=t.type==='checkbox'?t.checked:(f==='amount'?r2(Math.abs(num(t.value))*(r.inst>1?r.inst:1)):t.value);if(f==='splitAmt')r.splitAmt=Math.abs(num(t.value))*(r.origCur&&r.fxRate>0?r.fxRate:1);if(f==='origAmt'||f==='fxRate'){r[f]=Math.abs(num(t.value));r.amount=r2(r.origAmt*(r.fxRate||0))}if(['on','kind','personId','amount','splitP','splitAmt','origAmt','fxRate'].includes(f))keepScroll(renderReview)}
   if(t.dataset?.fi!==undefined&&RC){const it=RC.items[+t.dataset.fi],f=t.dataset.f;if(f==='on')it.on=t.checked;else if(['qty','unitPrice','lineTotal','discount'].includes(f)){it[f]=Math.abs(num(t.value));if(f==='qty'||f==='unitPrice')it.lineTotal=r2(it.qty*it.unitPrice);if(f==='lineTotal'&&it.qty)it.unitPrice=r2(it.lineTotal/it.qty);it.warn=''}else it[f]=t.value;keepScroll(renderFis)}
   if(t.dataset?.fc&&RC){const f=t.dataset.fc;RC[f]=f==='total'?r2(num(t.value)):t.value;if(f==='total')keepScroll(renderFis)}
@@ -4030,6 +4043,7 @@ document.addEventListener('submit',async e=>{
     case 'prices':{const P=S.prices||{};const cur={};PRICED.forEach(k=>{const v=num(g(k));cur[k]=v>0?v:(P[k]||undefined)});const hist={...(P.history||{})};hist[today()]=clean(cur);await db.doc('market/prices').set(clean({...cur,updatedAt:new Date().toISOString(),source:'Elle girildi',history:hist}));closeSheet();toast('Fiyatlar güncellendi');break}
     case 'pay':{const t={id:newId(),type:'tahsilat',personId:g('personId'),amount:Math.abs(num(g('amount'))),date:g('date')||today(),account:g('account')||'',merchant:'Ödeme aldım',ts:Date.now(),via:'manuel'};
       if(g('forCard')){t.forCard=g('forCard');if(g('forCut'))t.forCut=g('forCut');t.merchant=`Ödeme aldım · ${cardById(t.forCard)?.name||'kart'} payı`}
+      const pc=g('payCur');if(pc&&pc!=='TRY'){const po=r2(Math.abs(num(g('payOrig'))));if(!(po>0)){toast('Ödediği döviz tutarını yaz');return}t.payCur=pc;t.payOrig=po;t.merchant+=` (${fxF(po,pc)})`}
       await saveTx([t]);closeSheet();toast('Kaydedildi · hesabına eklendi');break}
     case 'opening':{const p=S.persons.find(x=>x.id===g('id'));await put({...p,opening:num(g('opening')),since:g('since')||START()});closeSheet();toast('Kaydedildi');break}
     case 'budget':{const cat=g('category');const ex=S.budgets.find(b=>b.category===cat);await put({...(ex||{}),id:ex?.id,k:'budget',category:cat,limit:num(g('limit')),rollover:fd.has('rollover'),since:ex?.since||today().slice(0,7)});setTimeout(settingsSheet,250);break}
