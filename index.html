@@ -674,7 +674,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v165';
+const APP_VER='v166';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1948,7 +1948,7 @@ function viewCards(){
 let cardRange={};
 /* kart ekranı bankadaki gibi sekmeli: Dönem içi · Son ekstre · Eski ekstreler · Gelecek dönem */
 let cardTab={};
-const itemRow=p=>txRow({...p,amount:p.pamount,_portion:p.pn>1?`${p.pi}/${p.pn}`:'',_date:true});
+const itemRow=p=>txRow({...p,_orig:portFx(p)?.amt,amount:p.pamount,_portion:p.pn>1?`${p.pi}/${p.pn}`:'',_date:true});
 function stmtItemsHtml(c,cut){const s=stmt(c,cut);const L=[...s.items].sort((a,b)=>b.pdate.localeCompare(a.pdate)||(b.ts||0)-(a.ts||0));const pc=prevCut(c,cut);
   return `<div class="small muted" style="margin:6px 0">${pc?fmtD(addDays(pc,1)):''} – ${fmtDY(cut)} arası · ${L.length} harcama</div>${L.map(itemRow).join('')||'<div class="empty">Bu ekstrede harcama yok.</div>'}`}
 function cardTabs(c,st){const cur=cardTab[c.id]||'cur';const cn=cutFor(c,today());
@@ -1996,7 +1996,7 @@ function cardBlock(c,st){
     ${!st.noDays&&st.open.total>0.5&&st.open.cut<today()?periodBox(c,st.open,false):''}
     ${!st.noDays?cardTabs(c,st):''}
     ${cardStatsBox(c,st)}
-    ${T.pays.length?`<details class="box"><summary class="eyebrow" style="cursor:pointer">Ödeme geçmişi (${T.pays.length})</summary>${[...T.pays].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,24).map(t=>`<div class="sumline tap" data-act="edittx" data-id="${t.id}"><span>${fmtDY(t.date)} <span class="muted">· ${esc(t.account||'Nakit')}</span></span><b>${TL(t.amount)}</b></div>`).join('')}</details>`:''}
+    ${T.pays.length?`<details class="box"><summary class="eyebrow" style="cursor:pointer">Ödeme geçmişi (${T.pays.length})</summary>${[...T.pays].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,24).map(t=>`<div class="sumline tap" data-act="edittx" data-id="${t.id}"><span>${fmtDY(t.date)} <span class="muted">· ${esc(t.account||'Nakit')}</span></span><b>${t.payCur?`${fxF(t.payOrig,t.payCur)} <small class="muted" style="font-weight:400">${TL(t.amount)}</small>`:TL(t.amount)}</b></div>`).join('')}</details>`:''}
     <details class="box cmore" style="margin-top:12px"><summary class="eyebrow" style="cursor:pointer">Diğer işlemler</summary>
       ${[hasDays(c)?['stmtcmp','','Ekstreyi satır satır karşılaştır','Bankanın ekstresini ya da ekran görüntüsünü yükle; eksik/fazla harcamaları gösterir.']:null,
          hasDays(c)?['bankcheck','','Bankadaki tutarla karşılaştır','Bankadaki dönem içi ya da ekstre tutarını yaz, uygulamayla tutuyor mu bak.']:null,
@@ -2662,12 +2662,13 @@ function txRow(x){
   else if(x.type==='odeme')s=`<span class="chip">Planlı ödeme</span> ${esc(srcLabel(x))}`;
   else if(x.personId&&x.personId!==ME)s=`<span class="chip oth">${esc(personName(x.personId))}</span> ${esc(srcLabel(x))}${x._portion?` · taksit ${x._portion}`:''}`;
   else s=`${esc(catLabel(x.category,x.sub))} · ${esc(srcLabel(x))}${x._portion?` · taksit ${x._portion}`:(x.inst||1)>1?` <span class="chip">${x.inst} taksit</span>`:''}${x.amount<0?' <span class="chip ok">İade</span>':''}`;
-  if(x.origCur)s+=` · <b>${nfq.format(x.origAmt)} ${x.origCur==='EUR'?'€':'$'}</b> <span class="muted">(kur ${nfq.format(x.fxRate)})</span>`;
+  if(x.origCur&&x.fxRate)s+=` · <span class="muted">kur ${nfq.format(x.fxRate)}</span>`;
+  const fxA=x.origCur&&x.origCur!=='TRY'&&x.origAmt?(x._orig!=null?Math.abs(x._orig):Math.abs(x.origAmt)):null;
   const title=x.merchant||(x.type==='gider'?catLabel(x.category,x.sub):x.source)||'Kayıt';
   if(x._date)s=`<b style="color:var(--ink);font-weight:600">${fmtD(x.pdate||x.date)}</b> · `+s;
   const neutral=x.type==='transfer'||x.type==='duzeltme'||x.type==='odeme';
   const pd=!ro&&isPend(x);if(pd)s=`<span class="chip warn">onay bekliyor</span> `+s;
-  return `<div class="row tap${pd?' pendrow':''}" data-act="${ro?'archtx':pd?'pendtx':'edittx'}" data-id="${x.id}"><div class="main"><div class="t">${esc(title)}</div><div class="s">${s}</div></div><div class="amt ${neutral?'muted':plus?'plus':''}">${plus&&!neutral?'+':''}${TL(Math.abs(x.amount))}</div></div>`;
+  return `<div class="row tap${pd?' pendrow':''}" data-act="${ro?'archtx':pd?'pendtx':'edittx'}" data-id="${x.id}"><div class="main"><div class="t">${esc(title)}</div><div class="s">${s}</div></div><div class="amt ${neutral?'muted':plus?'plus':''}">${fxA!=null?`${plus&&!neutral?'+':''}${fxF(fxA,x.origCur)}<small style="font-weight:400">${TL(Math.abs(x.amount))}</small>`:`${plus&&!neutral?'+':''}${TL(Math.abs(x.amount))}`}</div></div>`;
 }
 function fillTxList(){
   const el=document.getElementById('txList');if(!el)return;const q=asciiUp(txQuery.trim());const inM=x=>x.date.slice(0,7)===viewMonth;
@@ -3015,7 +3016,7 @@ function formTx(x,type){
     <label class="f" data-for="gider gelir verdim transfer">Açıklama / işyeri<input id="txMerchant" name="merchant" value="${esc(x.merchant||'')}"></label>
     ${x.id?'':`<div class="f" data-for="gelir tahsilat"><span class="lbl2">Para hesaba geldi mi?</span><label class="check"><input type="radio" name="recv" value="no" ${x._pend?'checked':''}> Henüz gelmedi · gelecek para</label><label class="check"><input type="radio" name="recv" value="yes" ${x._pend?'':'checked'}> Geldi · hesaba işle</label><div class="small muted" style="margin-top:4px">"Henüz gelmedi" dersen Gelen-Giden tablosunda tarihinde bekler; gelince üstüne dokunup "Geldi" dersin.</div></div>`}
     <label class="f" data-for="gider">Kim harcadı<select id="txPerson" name="personId">${personOpts(x.personId||ME)}</select></label>
-    <div class="two" data-for="gider"><label class="f">Bir kısmı başkasının mı?<select id="txSplitP" name="splitP">${opt('','Hayır','')}${S.persons.map(p=>opt(p.id,p.name,'')).join('')}</select></label><label class="f">Onun payı (${(x.inst||1)>1?'aylık ':''}₺)<input id="txSplitA" name="splitAmt" type="number" step="0.01" inputmode="decimal" placeholder="ör. 69240"></label></div>
+    <div class="two" data-for="gider"><label class="f">Bir kısmı başkasının mı?<select id="txSplitP" name="splitP">${opt('','Hayır','')}${S.persons.map(p=>opt(p.id,p.name,'')).join('')}</select></label><label class="f"><span id="txSplitL">Onun payı (${(x.inst||1)>1?'aylık ':''}${CSYM(x.origCur||'TRY')})</span><input id="txSplitA" name="splitAmt" type="number" step="0.01" inputmode="decimal" placeholder="ör. 69240"></label></div>
     <div class="f" data-for="gider" id="catWrap"><span class="lbl2">Kategori</span><input type="hidden" name="cat" value="${esc(catVal(x.category||'Market',x.sub))}">${catButton(catVal(x.category||'Market',x.sub),'form')}<div class="budhint">${x.id?'':budHint(catVal(x.category||'Market',x.sub),'')}</div></div>
     <div class="two" data-for="gider"><label class="f">Taksit sayısı<input id="txInst" name="inst" type="number" min="1" max="36" value="${x.inst||1}"></label><label class="f">Kaçıncı taksit<input id="txInstNo" name="instNo" type="number" min="1" max="36" value="${x.nextDate?(x.instDone||0)+1:1}"></label></div>
     <details data-for="gider" style="margin:0 0 8px"><summary class="small">Kartla ödendiyse: hangi ekstreye girsin</summary><label class="f" style="margin-top:6px"><select name="stmtPin">${opt('','Tarihine göre (otomatik)',x.stmtCut?'pin':'')}${opt('last','Son kesilen ekstreye ekle (kesildikten sonra eklemek için)',x.stmtCut?'pin':'')}${x.stmtCut?opt('pin',`Şu an: ${fmtD(x.stmtCut)} ekstresi`,'pin'):''}</select></label><div class="small muted">Banka bir harcamayı kesilmiş ekstreye yazmış ama sen sonra fark ettiysen "Son kesilen ekstreye ekle"yi seç; tutar o ekstrenin borcuna eklenir.</div></details>
@@ -3060,7 +3061,7 @@ function formPayFx(c,st,F,cur,it){const o=F.R[cur];const def=r2(o.old>0.005?o.ol
   return head(`${esc(c.name)} · ${cur==='EUR'?'euro':'dolar'} borcu ödemesi`)+`<form data-form="payfx"><input type="hidden" name="cardId" value="${c.id}"><input type="hidden" name="cur" value="${cur}">
     <div class="f"><span class="lbl2">Hangi borcu ödüyorsun?</span><div class="chips">${[['TRY','TL borcu'],...Object.keys(F.R).map(k=>[k,k==='EUR'?'Euro borcu':'Dolar borcu'])].map(([k,l])=>`<button type="button" class="chip${k===cur?' on':''}" data-act="paycard" data-id="${c.id}" data-cur="${k}">${l}</button>`).join('')}</div></div>
     <div class="kv"><span class="k">Kesilmiş ekstrede</span><b>${fxF(o.old,cur)}</b><span class="k">Dönem içi</span><b>${fxF(o.cur,cur)}</b></div>
-    <div class="two"><label class="f">Ödenen (${CSYM(cur)})<input id="pfOrig" name="orig" type="number" step="any" inputmode="decimal" value="${def||''}" required></label><label class="f">Tarih<input name="date" type="date" value="${today()}"></label></div>
+    <div class="two"><label class="f">Ödenen (${CSYM(cur)}) · kısmi de olur<input id="pfOrig" name="orig" type="number" step="any" inputmode="decimal" value="${def||''}" required></label><label class="f">Tarih<input name="date" type="date" value="${today()}"></label></div>
     <label class="f">Hesabından çıkan TL · bankanın kuruyla<input id="pfTl" name="amount" type="number" step="any" inputmode="decimal" value="${rt>0&&def?r2(def*rt):''}" placeholder="${rt>0?'kur '+nfq.format(rt):''}" required></label>
     <div class="f"><span class="lbl2">Hangi hesaptan</span>${chipPick('account',[...S.accounts.filter(a=>!isFund(a)).map(a=>[a.name,a.name+(a.balanceAt||isCashAcc(a)?' · '+TL(accBalance(a)):'')]),...(hasCashAcc()?[]:[['','Nakit']])],S.accounts[0]?.name||'')}</div>
     <p class="small muted" style="margin:0">Kartın ${cur==='EUR'?'euro':'dolar'} borcundan ${CSYM(cur)} olarak düşer, hesabından yazdığın TL çıkar. Harcama günündeki kurla bugünkü kur arasındaki fark "kur farkı" olarak gösterilir.</p><button class="btn" type="submit">Kaydet</button></form>`}
@@ -3333,7 +3334,7 @@ function rvRow(r,i){
     ${r.inst>1?`<div class="small" style="color:var(--accent);font-weight:600">Taksit ${(r.instDone||0)+1}/${r.inst} · aylık ${TL2(r.amount/r.inst)} · toplam ${TL2(r.amount)}${r.instDone?` · ${r.inst-r.instDone} taksit kaldı`:''}</div>`:''}
     <div class="two"><label class="mini">${r.inst>1?'Aylık taksit (₺)':'Tutar (₺)'}<input type="number" step="0.01" inputmode="decimal" id="rv_amt_${i}" data-rv="${i}" data-f="amount" value="${r2(r.inst>1?r.amount/r.inst:r.amount)}"></label><label class="mini">Tarih<input type="date" id="rv_date_${i}" data-rv="${i}" data-f="date" value="${r.date}"></label></div>
     <div class="two"><label class="mini">Kim harcadı<select id="rv_per_${i}" data-rv="${i}" data-f="personId">${personOpts(r.personId)}</select></label><label class="mini">Tür<select id="rv_kind_${i}" data-rv="${i}" data-f="kind">${opt('gider','Harcama',r.kind)}${opt('iade','İade',r.kind)}${opt('gelir','Gelir',r.kind)}</select></label></div>
-    ${r.kind!=='gelir'?`<div class="two"><label class="mini">Bir kısmı başkasının mı?<select id="rv_sp_${i}" data-rv="${i}" data-f="splitP">${opt('','Hayır',r.splitP||'')}${S.persons.map(p=>opt(p.id,p.name,r.splitP||'')).join('')}</select></label>${r.splitP?`<label class="mini">${esc(personName(r.splitP))} payı (${r.inst>1?'aylık ':''}₺)<input type="number" step="0.01" inputmode="decimal" id="rv_sa_${i}" data-rv="${i}" data-f="splitAmt" value="${r.splitAmt||''}"></label>`:'<span></span>'}</div>${r.splitP&&r.splitAmt>0?`<div class="small" style="color:var(--other);font-weight:600">${esc(personName(r.splitP))} ${TL2(r.splitAmt)} · senin payın ${TL2((r.inst>1?r.amount/r.inst:r.amount)-r.splitAmt)}</div>`:''}`:''}
+    ${r.kind!=='gelir'?`<div class="two"><label class="mini">Bir kısmı başkasının mı?<select id="rv_sp_${i}" data-rv="${i}" data-f="splitP">${opt('','Hayır',r.splitP||'')}${S.persons.map(p=>opt(p.id,p.name,r.splitP||'')).join('')}</select></label>${r.splitP?`<label class="mini">${esc(personName(r.splitP))} payı (${r.inst>1?'aylık ':''}${CSYM(r.origCur||'TRY')})<input type="number" step="0.01" inputmode="decimal" id="rv_sa_${i}" data-rv="${i}" data-f="splitAmt" value="${r.origCur&&r.fxRate>0&&r.splitAmt?r2(r.splitAmt/r.fxRate):(r.splitAmt||'')}"></label>`:'<span></span>'}</div>${r.splitP&&r.splitAmt>0?`<div class="small" style="color:var(--other);font-weight:600">${esc(personName(r.splitP))} ${TL2(r.splitAmt)} · senin payın ${TL2((r.inst>1?r.amount/r.inst:r.amount)-r.splitAmt)}</div>`:''}`:''}
     ${r.kind==='gelir'?`<select id="rv_src2_${i}" data-rv="${i}" data-f="source" aria-label="Gelir türü">${incomeSrc().map(s=>opt(s,s,r.source)).join('')}</select>`:mine?`${!r.known?'<div class="ask">Bu işyerini tanımadım. Ne harcaması?</div>':''}${catButton(r.cat,"rv:"+i)}${!r.known?`<label class="check"><input type="checkbox" id="rv_rem_${i}" data-rv="${i}" data-f="remember" ${r.remember?'checked':''}> Bir dahakine kendim tanıyayım</label>`:''}`:`<div class="small" style="color:var(--other);font-weight:600">${esc(personName(r.personId))} harcaması · senin harcamana karışmaz</div>`}
   </div>`;
 }
@@ -3767,7 +3768,7 @@ document.addEventListener('click',async e=>{
   }}catch(err){toast('İşlem tamamlanamadı: '+(err?.message||'hata'))}
 });
 const fxDefault=c=>{const P=S.prices||{};return r2(num(c==='EUR'?P.eur:P.usd))||''};
-function fxRefresh(){const c=document.getElementById('txCur');if(!c)return;const box=document.getElementById('txFx');const r=document.getElementById('txRate');const on=c.value!=='TRY';if(box)box.hidden=!on;
+function fxRefresh(){const c=document.getElementById('txCur');if(!c)return;const box=document.getElementById('txFx');const r=document.getElementById('txRate');const on=c.value!=='TRY';if(box)box.hidden=!on;{const sl=document.getElementById('txSplitL');if(sl)sl.textContent=sl.textContent.replace(/\([^)]*\)/,m=>m.replace(/[₺€$]\)$/,CSYM(c.value)+')'))}
   if(on&&r){if(!r.value||r.dataset.cur!==c.value){if(!r.dataset.cur||r.dataset.cur!==c.value)r.value=fxDefault(c.value);r.dataset.cur=c.value}document.getElementById('txRateL').textContent=`Kur (1 ${c.value==='EUR'?'€':'$'} = ₺)`;
     const a=num(document.getElementById('txAmount').value);document.getElementById('txTL').textContent=a>0&&num(r.value)>0?TL2(a*num(r.value)):'—'}}
 document.addEventListener('input',e=>{if(['txAmount','txRate','txCur'].includes(e.target.id))fxRefresh();
@@ -3804,7 +3805,7 @@ document.addEventListener('change',e=>{
   if(t.id==='apiModel'){ls.set('kd_model',t.value);toast('Okuma kalitesi değişti');return}
   if(t.id==='targetDate'){if(t.value){ls.set('kd3_target',t.value);render()}return}
   if((t.name==='type'||t.id==='txPerson')&&t.closest('form[data-form="tx"]'))syncTxForm();
-  if(t.dataset?.rv!==undefined&&RV){const r=RV.rows[+t.dataset.rv],f=t.dataset.f;r[f]=t.type==='checkbox'?t.checked:(f==='amount'?r2(Math.abs(num(t.value))*(r.inst>1?r.inst:1)):t.value);if(f==='splitAmt')r.splitAmt=Math.abs(num(t.value));if(f==='origAmt'||f==='fxRate'){r[f]=Math.abs(num(t.value));r.amount=r2(r.origAmt*(r.fxRate||0))}if(['on','kind','personId','amount','splitP','splitAmt','origAmt','fxRate'].includes(f))keepScroll(renderReview)}
+  if(t.dataset?.rv!==undefined&&RV){const r=RV.rows[+t.dataset.rv],f=t.dataset.f;r[f]=t.type==='checkbox'?t.checked:(f==='amount'?r2(Math.abs(num(t.value))*(r.inst>1?r.inst:1)):t.value);if(f==='splitAmt')r.splitAmt=Math.abs(num(t.value))*(r.origCur&&r.fxRate>0?r.fxRate:1);if(f==='origAmt'||f==='fxRate'){r[f]=Math.abs(num(t.value));r.amount=r2(r.origAmt*(r.fxRate||0))}if(['on','kind','personId','amount','splitP','splitAmt','origAmt','fxRate'].includes(f))keepScroll(renderReview)}
   if(t.dataset?.fi!==undefined&&RC){const it=RC.items[+t.dataset.fi],f=t.dataset.f;if(f==='on')it.on=t.checked;else if(['qty','unitPrice','lineTotal','discount'].includes(f)){it[f]=Math.abs(num(t.value));if(f==='qty'||f==='unitPrice')it.lineTotal=r2(it.qty*it.unitPrice);if(f==='lineTotal'&&it.qty)it.unitPrice=r2(it.lineTotal/it.qty);it.warn=''}else it[f]=t.value;keepScroll(renderFis)}
   if(t.dataset?.fc&&RC){const f=t.dataset.fc;RC[f]=f==='total'?r2(num(t.value)):t.value;if(f==='total')keepScroll(renderFis)}
 });
@@ -3906,7 +3907,8 @@ document.addEventListener('submit',async e=>{
         if(dup){f.dataset.dupok='1';delete f.dataset.busy;toast(`Aynı gün aynı tutarda "${dup.merchant||dup.source||'kayıt'}" zaten var. Yine de eklemek için tekrar Kaydet'e bas.`,6000);break}}
       /* düzenleme geçmişi: yanlış değişiklik geri alınabilsin (son 5 hâl) */
       if(old){const keys=['amount','date','merchant','category','sub','account','cardId','personId','source','note','inst'];if(keys.some(k=>(old[k]??'')!==(o[k]??''))){const snap={at:Date.now()};keys.forEach(k=>{if(old[k]!=null)snap[k]=old[k]});o.hist=[...(old.hist||[]),snap].slice(-5)}}
-      if(type==='gider'&&g('splitP')&&num(g('splitAmt'))>0&&g('splitP')!==o.personId){const n=o.inst||1;const share=Math.min(Math.abs(num(g('splitAmt')))*n,Math.abs(o.amount));const sg=o.amount<0?-1:1;o.groupId=o.groupId||newId();o.amount=sg*r2(Math.abs(o.amount)-share);extra.push(clean({...o,id:newId(),amount:sg*r2(share),personId:g('splitP'),category:'',sub:''}))}
+      if(type==='gider'&&g('splitP')&&num(g('splitAmt'))>0&&g('splitP')!==o.personId){const n=o.inst||1;const fxr=o.origCur&&o.fxRate>0?o.fxRate:1;const share=Math.min(Math.abs(num(g('splitAmt')))*n*fxr,Math.abs(o.amount));const sg=o.amount<0?-1:1;o.groupId=o.groupId||newId();const tot=Math.abs(o.amount);o.amount=sg*r2(tot-share);
+        const fo=o.origCur&&o.origAmt?{origAmt:r2(o.origAmt*share/tot)}:{};if(o.origCur&&o.origAmt)o.origAmt=r2(o.origAmt-fo.origAmt);extra.push(clean({...o,...fo,id:newId(),amount:sg*r2(share),personId:g('splitP'),category:'',sub:''}))}
 
       if(o.type==='transfer'&&!o.toCardId&&!S.tx.some(x=>x.id===o.id)){await saveTx([o,...extra]);feeAsk(o);break}
       await saveTx([o,...extra]);closeSheet();if(type==='gider'&&o.personId===ME)setTimeout(()=>budgetAlert([catVal(o.category,o.sub)],'Kaydedildi'),300);else{toast('Kaydedildi');const fo=!old&&(type==='gelir'||type==='tahsilat')&&!o.cardId&&!o.await&&o.date<=today()?fundOffer(o.account,o.amount):'';if(fo)setTimeout(()=>openSheet(head('Para girdi')+fo),300)}break}

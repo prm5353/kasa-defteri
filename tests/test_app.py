@@ -1397,6 +1397,17 @@ def main():
         check("euro ödemesi: euro borcu kapanır, kart borcu kayıtlı kurla (4.400) düşer, hesaptan 4.600 çıkar", R[0] == 0 and abs(R[1] - (d0 - 4400)) < 0.01 and abs(R[2] - (b0 - 4600)) < 0.01, [R, d0, b0])
         page.evaluate("closeAll()")
 
+        print("Euro harcaması euro görünür, pay euro girilir")
+        rw = page.evaluate("txRow(S.tx.find(t=>t.id==='fx1'))")
+        check("listede euro büyük, TL küçük", "100,00 €" in rw and "<small" in rw and "4.400" in rw.split("<small")[1], rw[-200:])
+        page.evaluate("openSheet(formTx(txAll().find(t=>t.id==='fx1')))"); page.wait_for_timeout(200)
+        lbl = page.evaluate("document.getElementById('txSplitL').textContent")
+        page.select_option("#txSplitP", page.evaluate("S.persons[0].id")); page.fill("#txSplitA", "30")
+        page.click("#sheetBody form[data-form=tx] button[type=submit]"); page.wait_for_timeout(600)
+        R = page.evaluate("(()=>{const a=S.tx.find(t=>t.id==='fx1');const b=S.tx.find(t=>t.groupId===a.groupId&&t.id!=='fx1');return [a.origAmt,a.amount,b&&b.origAmt,b&&b.amount,b&&b.origCur]})()")
+        check("başkasının payı € olarak girilir: 100 € → 70 € benim, 30 € onun (TL kayıtlı kurla)", "€" in lbl and R == [70, 3080, 30, 1320, "EUR"], [lbl, R])
+        page.evaluate("closeAll()")
+
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
         c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
         page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)
