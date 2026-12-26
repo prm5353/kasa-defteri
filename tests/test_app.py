@@ -1443,6 +1443,14 @@ def main():
         check("harcamaya dokunup 'Bir sonraki ekstreye at' deyince bir sonraki kesime geçer", R[0] and R[0] > R[1], R)
         page.evaluate("closeAll()")
 
+        print("Kart ekranı: kesilen ekstre / dönem içi kutuları")
+        page.evaluate("closeAll()"); page.evaluate("(()=>{const b=document.createElement('button');b.dataset.act='cardopen';b.dataset.id='cke';document.body.appendChild(b);b.click();b.remove()})()"); page.wait_for_timeout(400)
+        check("yeni kesilmiş, ödenmemiş ekstre varsa kart 'Kesilen ekstre' sekmesiyle açılır", page.evaluate("cardTab['cke']") == "last" and page.locator("#sheetBody .cstrip button.on[data-v=last]").count() == 1)
+        page.locator("#sheetBody .cstrip").screenshot(path="/tmp/kd_strip.png")
+        page.click("#sheetBody .cstrip [data-v=cur]"); page.wait_for_timeout(300)
+        check("dönem içi kutusuna dokununca dönem içi açılır", page.evaluate("cardTab['cke']") == "cur")
+        page.evaluate("closeAll()")
+
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
         c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
         page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)
