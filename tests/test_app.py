@@ -1482,6 +1482,13 @@ def main():
         check("kartın euro borcu euro hesabından ödenir: hesaptan 60 € düşer, euro borcu 40 € kalır", R == [540, 40], R)
         page.evaluate("closeAll()")
 
+        print("Cebimdeki euro")
+        page.evaluate("closeAll();openSheet(formAccount(undefined,'EUR'))"); page.wait_for_timeout(200)
+        page.fill("#accBal2", "200"); page.click("#sheetBody form[data-form=account] button[type=submit]"); page.wait_for_timeout(500)
+        R = page.evaluate("(()=>{const a=S.accounts.find(x=>x.name==='Nakit Euro');return a&&[a.currency,a.atype,r2(accNat(a)),grpOf(a)]})()")
+        check("Nakit'e euro eklenir (200 €), Nakit grubunda görünür", R == ["EUR", "nakit", 200, "Nakit"], R)
+        page.evaluate("closeAll()")
+
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
         c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
         page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)

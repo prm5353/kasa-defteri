@@ -675,7 +675,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v173';
+const APP_VER='v174';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1834,17 +1834,18 @@ const accLbl=a=>a.name+' · '+(acur(a)!=='TRY'?fxF(accNat(a),acur(a)):TL(accBala
 const BANKS=[['AKBANK','Akbank'],['GARANTI','Garanti BBVA'],['HALKBANK','Halkbank'],['HALK BANK','Halkbank'],['ZIRAAT','Ziraat Bankası'],['YAPI KREDI','Yapı Kredi'],['YAPIKREDI','Yapı Kredi'],['IS BANK','İş Bankası'],['ISBANK','İş Bankası'],['VAKIF','VakıfBank'],['QNB','QNB'],['FINANSBANK','QNB'],['DENIZBANK','DenizBank'],['TEB','TEB'],['ING','ING'],['ENPARA','Enpara'],['KUVEYT','Kuveyt Türk'],['ALBARAKA','Albaraka'],['SEKERBANK','Şekerbank'],['ODEABANK','Odeabank'],['FIBABANK','Fibabanka'],['PAPARA','Papara'],['HSBC','HSBC'],['BURGAN','Burgan Bank'],['ANADOLUBANK','Anadolubank'],['EMLAK','Emlak Katılım'],['VAKIF KATILIM','Vakıf Katılım'],['ZIRAAT KATILIM','Ziraat Katılım']];
 const bankFromName=n=>{const s=' '+asciiUp(n||'')+' ';const m=BANKS.find(([k])=>k.length<=4?new RegExp('[^A-Z]'+k+'[^A-Z]').test(s):s.includes(k));return m?m[1]:''};
 const bankOf=a=>(a.bank||'').trim()||bankFromName(a.name);
-const grpOf=a=>(a.group||bankOf(a)||'').trim();
+const isNakit=a=>isCashAcc(a)||a.atype==='nakit';
+const grpOf=a=>(a.group||(isNakit(a)?'Nakit':bankOf(a))||'').trim();
 const natShort=a=>acur(a)!=='TRY'?fxF(accNat(a),acur(a)):TL(accBalance(a));
 function accRows(accs){const seen=new Set();return accs.map(({a,b})=>{const gk=grpOf(a);
-    if(gk&&!isCashAcc(a)){if(seen.has(gk))return '';seen.add(gk);const g=accs.filter(x=>grpOf(x.a)===gk&&!isCashAcc(x.a));const sum=g.reduce((s,x)=>s+x.b,0);
-      return `<div class="row tap" data-act="accgroup" data-id="${esc(gk)}"><div class="main"><div class="t">🏦 ${esc(gk)}</div><div class="s">${g.map(x=>`${esc(x.a.name)} ${natShort(x.a)}`).join(' · ')}</div>${heldNote(g.map(x=>x.a.name))}</div><div class="amt">${TL(sum)}${g.length>1?`<small style="font-weight:400">${g.length} hesap</small>`:''}</div>${chev}</div>`}
+    if(gk){if(seen.has(gk))return '';seen.add(gk);const g=accs.filter(x=>grpOf(x.a)===gk);const sum=g.reduce((s,x)=>s+x.b,0);
+      return `<div class="row tap" data-act="accgroup" data-id="${esc(gk)}"><div class="main"><div class="t">${gk==='Nakit'?'💵':'🏦'} ${esc(gk)}</div><div class="s">${g.map(x=>`${esc(x.a.name)} ${natShort(x.a)}`).join(' · ')}</div>${heldNote(g.map(x=>x.a.name))}</div><div class="amt">${TL(sum)}${g.length>1?`<small style="font-weight:400">${g.length} hesap</small>`:''}</div>${chev}</div>`}
     return `<div class="row tap" data-act="account" data-id="${a.id}"><div class="main"><div class="t">${esc(a.name)}</div>${a.bank||a.atype?`<div class="s">${[a.bank,accTypeLbl(a.atype)].filter(Boolean).map(esc).join(' · ')}</div>`:''}${heldNote([a.name])}</div><div class="amt">${accAmt(a,b)}</div>${chev}</div>`}).join('')}
-function accGroupSheet(gname){shReg('accg:'+gname,()=>accGroupSheet(gname));const g=plainAccs().filter(a=>grpOf(a)===gname&&!isCashAcc(a)).map(a=>({a,b:accBalance(a)}));const sum=g.reduce((s,x)=>s+x.b,0);const isBank=g.some(x=>!x.a.group);
+function accGroupSheet(gname){shReg('accg:'+gname,()=>accGroupSheet(gname));const g=plainAccs().filter(a=>grpOf(a)===gname).map(a=>({a,b:accBalance(a)}));const NK=gname==='Nakit';const sum=g.reduce((s,x)=>s+x.b,0);const isBank=g.some(x=>!x.a.group);
   const fx={};g.forEach(({a})=>{if(acur(a)!=='TRY')fx[acur(a)]=(fx[acur(a)]||0)+accNat(a)});const tl=g.filter(x=>acur(x.a)==='TRY').reduce((s,x)=>s+x.b,0);
   openSheet(head(esc(gname))+`<section class="sec"><div class="eyebrow">${isBank?'Bu bankadaki hesaplarımın toplamı':'Toplam'} · TL karşılığı</div><div class="total">${TL(sum)}</div>${Object.keys(fx).length?`<div class="small muted">${curMix(tl,fx)} · döviz güncel kurla</div>`:''}</section>
     <section class="sec" style="margin-top:12px">${g.map(({a,b})=>`<div class="row tap" data-act="account" data-id="${a.id}"><div class="main"><div class="t">${esc(a.name)}</div><div class="s">${[accTypeLbl(a.atype),acur(a)==='EUR'?'Euro hesabı':acur(a)==='USD'?'Dolar hesabı':'TL hesabı'].filter(Boolean).map(esc).join(' · ')}</div>${heldNote([a.name])}</div><div class="amt">${accAmt(a,b)}</div>${chev}</div>`).join('')}
-      <div class="btnrow" style="margin-top:10px"><button class="btn sm" data-act="newacc" data-bank="${esc(gname)}">+ ${esc(gname)} · hesap ekle</button>${g.length?`<button class="btn sm ghost" data-act="transfer" data-from="${esc(g[0].a.name)}">⇄ Transfer</button>`:''}</div></section>
+      <div class="btnrow" style="margin-top:10px">${NK?`<button class="btn sm" data-act="newacc" data-cash="EUR">+ Euro nakit ekle</button><button class="btn sm ghost" data-act="newacc" data-cash="USD">+ Dolar nakit ekle</button>`:`<button class="btn sm" data-act="newacc" data-bank="${esc(gname)}">+ ${esc(gname)} · hesap ekle</button>`}${g.length?`<button class="btn sm ghost" data-act="transfer" data-from="${esc(g[0].a.name)}">⇄ Transfer</button>`:''}</div></section>
     <p class="small muted">Hesaba dokun: hareketleri, bakiyesi, adı ve bankası. Hesap başka bankadaysa "Hesap ayarları"ndan bankasını değiştir.</p>`)}
 /* hesap hareketleri: dokunulan hesabın ay ay hareketleri, hesabın gözünden giriş/çıkış ve her satırdan sonra kalan bakiye */
 let ACCM={};
@@ -1940,7 +1941,11 @@ function fundStats(f){const M=fundMoves(f).filter(x=>x.date<=today());const S_=M
   const now=sellEst(f,fundUnits(f),fundPrice(f));const gain=out+val-inn;return {inn,out,tax,val,gain,pct:inn>0?gain/inn*100:0,nowNet:now.net,nowTax:now.tax}}
 const nf6=new Intl.NumberFormat('tr-TR',{maximumFractionDigits:6});
 const accTypeLbl=t=>(ACC_TYPES.find(x=>x[0]===t)||[])[1]||'';
-function formAccount(bank){const banks=[...new Set(S.accounts.filter(a=>!isFund(a)).map(bankOf).filter(Boolean))];
+function formAccount(bank,cash){if(cash){const c=cash==='USD'?'USD':'EUR';const nm=c==='EUR'?'Nakit Euro':'Nakit Dolar';
+    return head(c==='EUR'?'Cebimdeki euro':'Cebimdeki dolar')+`<form data-form="account"><input type="hidden" name="bank" value=""><input type="hidden" name="currency" value="${c}"><input type="hidden" name="atype" value="nakit">
+      <label class="f">Adı<input id="accName2" name="name" required value="${S.accounts.some(a=>a.name===nm)?'':nm}"></label>
+      <label class="f">Elindeki tutar (${CSYM(c)})<input id="accBal2" name="balance" type="number" step="0.01" inputmode="decimal" required></label>
+      <div class="small muted" style="margin:-4px 0 8px">Cebindeki ${c==='EUR'?'euroyu':'doları'} ${CSYM(c)} olarak yaz. Nakit toplamına güncel kurla TL olarak eklenir. Harcarken hesap olarak "${nm}" seç.</div><button class="btn" type="submit">Ekle</button></form>`}const banks=[...new Set(S.accounts.filter(a=>!isFund(a)).map(bankOf).filter(Boolean))];
   return head(bank?`${esc(bank)} · yeni hesap`:'Yeni hesap')+`<form data-form="account"><div class="two"><label class="f">Banka<input name="bank" list="bankList" value="${esc(bank||'')}" placeholder="ör. Akbank"><datalist id="bankList">${banks.map(b=>`<option value="${esc(b)}">`).join('')}</datalist></label><label class="f">Para birimi<select name="currency" id="accCur2">${opt('TRY','Türk lirası (₺)','TRY')}${opt('EUR','Euro (€)','TRY')}${opt('USD','Dolar ($)','TRY')}</select></label></div>
     <label class="f">Hesap adı<input id="accName2" name="name" required placeholder="${bank?esc(bank)+' Euro':'ör. Akbank Euro, Ziraat, Nakit'}"></label><label class="f">Hesap türü<select name="atype">${ACC_TYPES.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label>
     <label class="f"><span id="accBalL">Şu anki bakiye · hesabın para biriminde</span><input id="accBal2" name="balance" type="number" step="0.01" inputmode="decimal"></label><div class="small muted" style="margin:-4px 0 8px">Euro hesabının bakiyesini euro olarak yaz. Toplamlara güncel kurla TL olarak eklenir.</div><button class="btn" type="submit">Ekle</button></form>`}
@@ -3537,7 +3542,7 @@ document.addEventListener('click',async e=>{
     case 'settings':settingsSheet();break;
     case 'delacc':{const ac=S.accounts.find(x=>x.id===id);if(isFund(ac)){const M=fundMoves(ac);if(armed(el,M.length?`Fon ve ${M.length} alış/satış kaydı silinir; para bağlı hesaplara geri döner. Tekrar dokun`:'Fon silinir. Tekrar dokun')){closeSheet();if(M.length)await saveTx([],M.map(x=>x.id));await del(id);toast(M.length?'Fon silindi · para hesaplara geri döndü':'Fon silindi')}break}
       const n=ac?linkedAcc(ac.name):0;if(armed(el,n?`${n} kayıt bu hesapta; kayıtlar kalır, hesap silinir. Tekrar dokun`:'Hesap silinir. Tekrar dokun')){closeSheet();await delUndoable(id,'Hesap silindi')}break}
-    case 'newacc':openSheet(formAccount(el.dataset.bank));break;
+    case 'newacc':openSheet(formAccount(el.dataset.bank,el.dataset.cash));break;
     case 'fund':fundSheet(id);break;
     case 'newfund':openSheet(formFund());break;
     case 'editfund':openSheet(formFund(S.accounts.find(a=>a.id===id)));break;
