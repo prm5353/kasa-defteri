@@ -1489,6 +1489,20 @@ def main():
         check("Nakit'e euro eklenir (200 €), Nakit grubunda görünür", R == ["EUR", "nakit", 200, "Nakit"], R)
         page.evaluate("closeAll()")
 
+        print("Transferde hesap seçimi")
+        page.evaluate("Promise.all(['Garanti TL','Garanti Euro','Halkbank TL','YK Vadesiz'].map((n,i)=>put({k:'account',name:n,atype:'vadesiz',currency:n.includes('Euro')?'EUR':'TRY',balance:100,balanceAt:Date.now(),ts:Date.now()+i})))"); page.wait_for_timeout(500)
+        page.evaluate("closeAll();openSheet(formTransfer('Akbank TL'))"); page.wait_for_timeout(200)
+        check("hesaplar bankaya göre gruplu", page.locator("#sheetBody .apick[data-pick=from] .apg").count() >= 2)
+        if page.locator("#sheetBody .apq[data-apq=to]").count():
+            page.fill("#sheetBody .apq[data-apq=to]", "euro"); page.wait_for_timeout(100)
+            vis = page.evaluate("[...document.querySelectorAll('#sheetBody .apick[data-pick=to] button[data-act=pick]')].filter(b=>!b.hidden).map(b=>b.dataset.v)")
+            check("aramada sadece eşleşen hesaplar kalır", len(vis) >= 1 and all("Euro" in v for v in vis), vis)
+        page.click("#sheetBody .apick[data-pick=to] button[data-v='Akbank Euro']")
+        page.click("#sheetBody [data-act=xfswap]"); page.wait_for_timeout(100)
+        R = page.evaluate("[document.querySelector('#sheetBody input[name=from]').value,document.querySelector('#sheetBody input[name=to]').value,document.getElementById('xfAmtL').textContent]")
+        check("⇅ ile nereden/nereye yer değiştirir", R[0] == "Akbank Euro" and R[1] == "Akbank TL" and "€" in R[2], R)
+        page.evaluate("closeAll()")
+
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
         c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
         page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)
