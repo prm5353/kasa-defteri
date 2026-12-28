@@ -680,7 +680,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v177';
+const APP_VER='v178';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -954,6 +954,8 @@ const KUR_WS='wss://hrmsocketonly.haremaltin.com/socket.io/?EIO=4&transport=webs
 const KUR_MAP={gram:'KULCEALTIN',ceyrek:'CEYREK_YENI',usd:'USDTRY',eur:'EURTRY',gumusH:'GUMUSTRY'};
 const GUMUS_URL='https://raw.githubusercontent.com/prm5353/kasa-defteri/data/gumus.json';
 const HISSE_URL='https://raw.githubusercontent.com/prm5353/kasa-defteri/data/hisse.json';
+const FON_URL='https://raw.githubusercontent.com/prm5353/kasa-defteri/data/fon.json';
+async function fonFetch(){const r=await fetch(FON_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();return {f:j.f||{},at:j.updated}}
 async function hisseFetch(){const r=await fetch(HISSE_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();return {q:j.q||{},at:j.updated}}
 async function gumusFetch(){const r=await fetch(GUMUS_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();const v=num(j.alis);if(!(v>0))throw new Error('boş');const fiba={};Object.entries(j.fiba||{}).forEach(([k,o])=>{const x=num(o&&o.alis);if(x>0)fiba[k]=x});return {v,at:j.updated||j.at,fiba}}
 let kurBusy=false;
@@ -967,8 +969,8 @@ function kurFetch(){return new Promise((res,rej)=>{let ws;const got={};const don
       if(Object.keys(KUR_MAP).every(k=>got[k])){clearTimeout(to);done();res(got)}}catch(e){}}}})}
 async function autoPrices(force){if(kurBusy||!db||(typeof navigator!=='undefined'&&navigator.onLine===false))return;const P=S.prices||{};
   if(!force&&P.autoCheck&&Date.now()-P.autoCheck<14*60*1000)return;kurBusy=true;
-  try{const [h,g,hs]=await Promise.allSettled([kurFetch(),gumusFetch(),hisseFetch()]);if(h.status!=='fulfilled'&&g.status!=='fulfilled')throw h.reason||g.reason;
-    const got=h.status==='fulfilled'?h.value:{};const cur={};Object.entries(got).forEach(([k,o])=>cur[k]=o.v);if(Object.keys(got).length)cur.haremAt=Date.now();if(g.status==='fulfilled'){cur.gumus=g.value.v;cur.gumusAt=g.value.at;if(Object.keys(g.value.fiba).length)cur.fiba={...g.value.fiba,at:g.value.at}}if(hs&&hs.status==='fulfilled'&&Object.keys(hs.value.q).length){cur.stocks=hs.value.q;cur.stocksAt=hs.value.at}
+  try{const [h,g,hs,fo]=await Promise.allSettled([kurFetch(),gumusFetch(),hisseFetch(),fonFetch()]);if(h.status!=='fulfilled'&&g.status!=='fulfilled')throw h.reason||g.reason;
+    const got=h.status==='fulfilled'?h.value:{};const cur={};Object.entries(got).forEach(([k,o])=>cur[k]=o.v);if(Object.keys(got).length)cur.haremAt=Date.now();if(g.status==='fulfilled'){cur.gumus=g.value.v;cur.gumusAt=g.value.at;if(Object.keys(g.value.fiba).length)cur.fiba={...g.value.fiba,at:g.value.at}}if(hs&&hs.status==='fulfilled'&&Object.keys(hs.value.q).length){cur.stocks=hs.value.q;cur.stocksAt=hs.value.at}if(fo&&fo.status==='fulfilled'&&Object.keys(fo.value.f).length){cur.funds=fo.value.f;cur.fundsAt=fo.value.at}
     const P1=S.prices||{};const hist={...(P1.history||{})};hist[today()]=clean({...(hist[today()]||{}),...PRICED.reduce((o,k)=>(P1[k]?{...o,[k]:P1[k]}:o),{}),...cur});
     const P2=S.prices||{};await db.doc('market/prices').set(clean({...P2,...cur,history:hist,updatedAt:new Date().toISOString(),source:'Harem Altın · alış',autoCheck:Date.now(),autoErr:['gram','ceyrek','usd','eur'].every(k=>got[k])&&g.status==='fulfilled'?'':'eksik'}));
   }catch(e){try{await db.doc('market/prices').set(clean({...(S.prices||{}),autoCheck:Date.now(),autoErr:String(e.message||e)}))}catch(_){}}
@@ -1841,7 +1843,8 @@ function fundSheet(id){const f=S.accounts.find(x=>x.id===id);if(!f)return;shReg(
     <section class="sec" style="margin-top:12px"><div class="sumline"><span>Toplam aktardığım</span><b>${TL(st.inn)}</b></div><div class="sumline"><span>Toplam çektiğim</span><b>${TL(st.out)}</b></div><div class="sumline"><span>Şu anki değer</span><b>${TL(st.val)}</b></div>${st.nowTax>0.5?`<div class="sumline"><span>Bugün bozdursam eline geçen <span class="small muted">(tahmini, %${nf1(fundRate(f))} stopaj ${TL(st.nowTax)})</span></span><b>${TL(st.nowNet)}</b></div>`:''}${st.tax>0.5?`<div class="sumline"><span>Ödenen stopaj</span><b>${TL(st.tax)}</b></div>`:''}
       <div class="sumline"><span><b>Kazanç</b> <span class="small muted">(çektiğim + değer − aktardığım; çektiğim stopaj sonrası)</span></span><b style="color:${st.gain>=0?'var(--plus)':'var(--crit)'}">${st.gain>=0?'+':'−'}${TL(Math.abs(st.gain))} · %${nf1(Math.abs(st.pct))}</b></div>${num(f.openVal)>0?`<div class="small muted">Aktardığıma kurulumdaki ${TL(f.openVal)} dahil.</div>`:''}</section>
     <details class="sec" style="margin-top:12px"><summary><h2>Birim fiyatı güncelle</h2></summary><div class="small muted" style="margin:4px 0 8px">Bankadaki güncel birim fiyatı yaz; değer adet × fiyat olarak hesaplanır.</div>
-      <form data-form="fundprice"><input type="hidden" name="id" value="${f.id}"><div class="two"><label class="f">Birim fiyat (₺)<input name="price" type="number" step="any" inputmode="decimal" required value="${pr||''}"></label><div style="display:flex;align-items:flex-end"><button class="btn" type="submit" style="width:100%">Güncelle</button></div></div></form></details>
+      <form data-form="fundprice"><input type="hidden" name="id" value="${f.id}"><div class="two"><label class="f">Birim fiyat (₺)<input name="price" type="number" step="any" inputmode="decimal" required value="${pr||''}"></label><div style="display:flex;align-items:flex-end"><button class="btn" type="submit" style="width:100%">Güncelle</button></div></div></form>
+      <form data-form="fundpast" style="margin-top:8px"><input type="hidden" name="id" value="${f.id}"><div class="small muted" style="margin-bottom:4px">Geçmiş fiyat ekle · karşılaştırma için (TEFAS'ta o günün fiyatı)</div><div class="two"><label class="f">Tarih<input name="d" type="date" max="${today()}" required></label><label class="f">Birim fiyat (₺)<input name="p" type="number" step="any" inputmode="decimal" required></label></div><button class="btn sm ghost" type="submit">Geçmiş fiyatı kaydet</button></form></details>
     <section class="sec" style="margin-top:12px"><h2>Hareketler</h2>${M.length?M.map(x=>`<div class="row tap" data-act="fundmove" data-id="${x.id}"><div class="main"><div class="t">${x.fund==='buy'?'Alış · aktarma':'Satış · çekme'}</div><div class="s">${fmtDY(x.date)} · ${nf6.format(x.units)} adet × ${nf6.format(x.uprice)} ₺${num(x.tax)>0?` · stopaj ${TL(x.tax)}`:''} · ${esc(x.fund==='buy'?x.account:x.toAccount)}</div></div><div class="amt ${x.fund==='sell'?'plus':''}">${x.fund==='buy'?'':'+'}${TL(x.amount)}</div></div>`).join(''):'<div class="empty">Henüz alış ya da satış yok.</div>'}</section>
     <div class="btnrow" style="margin-top:12px"><button class="btn sm ghost" data-act="editfund" data-id="${f.id}">Fonu düzenle</button><button class="btn sm danger" data-act="delacc" data-id="${f.id}">Fonu sil</button></div>`)}
   {/* eski (tutarla girilmiş) fon: önce adet ve birim fiyatı sorulur */
@@ -1945,7 +1948,14 @@ const linkedOf=f=>S.accounts.find(a=>a.id===f.linkAcc);
 /* fon alım/satımı: hesaplar arası transfer kaydı (vadesiz → fon = alış, fon → vadesiz = satış) + fund/fundId/units/uprice. Para kendiliğinden aktarılmaz; sen bankadan yapıp burada kaydedersin. */
 const fundMoves=f=>S.tx.filter(t=>t.fundId===f.id&&(t.fund==='buy'||t.fund==='sell'));
 function fundUnits(f){const t=today();return num(f.openUnits)+fundMoves(f).filter(x=>x.date<=t).reduce((s,x)=>s+(x.fund==='buy'?1:-1)*num(x.units),0)}
-function fundPrice(f){const t=today();let p=num(f.price),pt=f.priceAt||0;fundMoves(f).filter(x=>x.date<=t&&num(x.uprice)>0).forEach(x=>{if((x.ts||0)>pt){pt=x.ts||0;p=num(x.uprice)}});return p}
+/* fon fiyat geçmişi: TEFAS (otomatik, data/fon.json) + elle girilen fiyatlar (vals) + alış/satış fiyatları */
+function fundPH(f){const M={};const T=(S.prices?.funds||{})[String(f.code||'').toUpperCase()]||{};Object.entries(T).forEach(([d,p])=>{if(num(p)>0)M[d]=num(p)});
+  (f.vals||[]).forEach(v=>{if(v.d&&num(v.p)>0&&!M[v.d])M[v.d]=num(v.p)});fundMoves(f).forEach(x=>{if(num(x.uprice)>0&&!M[x.date])M[x.date]=num(x.uprice)});
+  if(num(f.price)>0&&f.priceAt){const d=trDay(f.priceAt);if(!M[d])M[d]=num(f.price)}return Object.entries(M).sort((a,b)=>a[0].localeCompare(b[0]))}
+function fPriceOn(f,d,H){H=H||fundPH(f);let r=null;for(const [k,p] of H){if(k<=d)r=[k,p];else break}return r&&daysBetween(r[0],d)<=10?{d:r[0],p:r[1]}:null}
+const tefasLast=f=>{const T=(S.prices?.funds||{})[String(f.code||'').toUpperCase()];if(!T)return null;const k=Object.keys(T).sort().pop();return k?{d:k,p:num(T[k])}:null};
+function fundPrice(f){const m=fundPriceMan(f);const tl=tefasLast(f);if(!tl||!(tl.p>0))return m;const md=Math.max(f.priceAt||0,...fundMoves(f).filter(x=>num(x.uprice)>0&&x.date<=today()).map(x=>x.ts||0));return !md||tl.d>trDay(md)?tl.p:m}
+function fundPriceMan(f){const t=today();let p=num(f.price),pt=f.priceAt||0;fundMoves(f).filter(x=>x.date<=t&&num(x.uprice)>0).forEach(x=>{if((x.ts||0)>pt){pt=x.ts||0;p=num(x.uprice)}});return p}
 /* stopaj: fonu bozarken sadece kazanç kısmından kesilir. Oran alış tarihindeki orana göre (alışta kayda yazılır); satışta önce alınan önce satılır (FIFO).
    Tahmini hesaplanır; bankanın hesaba yatırdığı net tutar girilir, stopaj = brüt − net. */
 const fundRate=f=>f.taxRate!=null?num(f.taxRate):17.5;
@@ -1966,6 +1976,17 @@ function fundSales(f){const L=[];const ou=num(f.openUnits);if(ou>0)L.push({u:ou,
     if(x.fund==='buy'){L.push({u,p:x.amount/u,d:x.date});return}
     let k=u,cost=0,dd=0;while(k>1e-9&&L.length){const l=L[0];const d=Math.min(k,l.u);cost+=d*l.p;dd+=d*daysBetween(l.d,x.date);l.u-=d;k-=d;if(l.u<=1e-9)L.shift()}
     const net=num(x.amount),tax=num(x.tax),gross=num(x.gross)||net+tax;out.push({x,f,date:x.date,units:u,gross,tax,net,cost:r2(cost),gain:r2(gross-cost),ngain:r2(net-cost),days:u>0?Math.round(dd/u):0})});return out}
+/* EŞİT ŞARTLARDA: aynı gün, aynı tutar (100.000 ₺), aynı vergi kuralıyla. Sadece birim fiyat değişimi; senin alış zamanın ve tutarın etkilemez. */
+const FRP_L=[['30','1 ay'],['91','3 ay'],['182','6 ay'],['ytd','Yılbaşından'],['365','1 yıl']];let FRP='91';
+function eqReturns(per){const td=today();const st=per==='ytd'?td.slice(0,4)+'-01-01':addDays(td,-(+per));const days=Math.max(1,daysBetween(st,td));
+  return fundAccs().filter(f=>f.price!=null||fundPH(f).length).map(f=>{const H=fundPH(f);const a=fPriceOn(f,st,H),b=fPriceOn(f,td,H)||(H.length?{d:H[H.length-1][0],p:H[H.length-1][1]}:null);
+    if(!a||!b||!(a.p>0)||b.d<=a.d)return {f,miss:true,first:H[0]?.[0]};const g=b.p/a.p-1;const rt=num(fundRate(f))/100;const n=g>0?g*(1-rt):g;
+    return {f,a,b,g:g*100,n:n*100,y:(Math.pow(1+n,365/days)-1)*100,v:100000*(1+n),days,rt:rt*100}}).sort((p,q)=>(p.miss?1:0)-(q.miss?1:0)||(q.n||0)-(p.n||0))}
+/* senin paranla yıllık getiri (para ağırlıklı, XIRR): alışlar −, bozdurmalar + (net), bugünkü değer + (stopaj düşülmüş) */
+function xirr(F){if(F.length<2||!F.some(x=>x[1]>0)||!F.some(x=>x[1]<0))return null;const t0=F[0][0];const fv=r=>F.reduce((s,[d,v])=>s+v/Math.pow(1+r,daysBetween(t0,d)/365),0);
+  let lo=-0.99,hi=10;if(fv(lo)*fv(hi)>0)return null;for(let i=0;i<100;i++){const m=(lo+hi)/2;if(fv(lo)*fv(m)<=0)hi=m;else lo=m}return (lo+hi)/2*100}
+function fundXirr(f){const F=[];if(num(f.openVal)>0)F.push([f.openDate||trDay(f.ts||Date.now()),-num(f.openVal)]);fundMoves(f).filter(x=>x.date<=today()).forEach(x=>F.push([x.date,x.fund==='buy'?-x.amount:num(x.amount)]));
+  const e=sellEst(f,fundUnits(f),fundPrice(f));if(e.net>0)F.push([today(),e.net]);F.sort((a,b)=>a[0].localeCompare(b[0]));if(!F.length||daysBetween(F[0][0],today())<7)return null;return xirr(F)}
 function fundReport(y){const R=fundAccs().filter(f=>f.price!=null).map(f=>{const Sx=fundSales(f).filter(s=>!y||s.date.slice(0,4)===y);const e=sellEst(f,fundUnits(f),fundPrice(f));
     const o={f,sales:Sx,gross:0,tax:0,net:0,cost:0,ngain:0,val:accBalance(f),ugain:e.gain,utax:e.tax,ucost:e.cost};Sx.forEach(s=>{o.gross+=s.gross;o.tax+=s.tax;o.net+=s.net;o.cost+=s.cost;o.ngain+=s.ngain});
     o.pct=o.cost>0?o.ngain/o.cost*100:0;o.upct=e.cost>0?e.gain/e.cost*100:0;o.taxr=o.ngain+o.tax>0?o.tax/(o.ngain+o.tax)*100:0;
@@ -1985,6 +2006,16 @@ function fundReportSheet(){shReg('fundrep',fundReportSheet);const R=fundReport(F
     ${sold.length?`<section class="sec" style="margin-top:12px"><div class="eyebrow">Fonlara göre</div><table class="tbl" style="width:100%;font-size:13px;margin-top:6px"><tr><th style="text-align:left">Fon</th><th>Net kâr</th><th>Getiri</th><th>Stopaj</th></tr>
       ${[...sold].sort((a,b)=>b.ngain-a.ngain).map(o=>`<tr><td><span class="fcode">${esc(o.f.code||'FON')}</span></td><td style="text-align:right">${TL(o.ngain)}</td><td style="text-align:right">${pc(o.pct)}</td><td style="text-align:right">${TL(o.tax)}</td></tr>`).join('')}</table></section>
     <section class="sec" style="margin-top:12px"><div class="eyebrow">Bozdurma geçmişi</div>${sold.flatMap(o=>o.sales).sort((a,b)=>b.date.localeCompare(a.date)).map(s=>`<div class="row tap" data-act="fundmove" data-id="${s.x.id}"><span class="fcode">${esc(s.f.code||'FON')}</span><div class="main"><div class="t">${fmtDY(s.date)} · ${nf6.format(s.units)} adet</div><div class="s">maliyet ${TL(s.cost)} · stopaj ${TL(s.tax)} · ${s.days} gün</div></div><div class="amt ${s.ngain>=0?'plus':''}">${s.ngain>=0?'+':'−'}${TL(Math.abs(s.ngain))}<small style="font-weight:400">geçen ${TL(s.net)}</small></div></div>`).join('')}</section>`:''}
+    ${(()=>{const E=eqReturns(FRP);const ok=E.filter(e=>!e.miss);const X=fundAccs().filter(f=>f.price!=null).map(f=>({f,x:fundXirr(f)})).filter(o=>o.x!=null).sort((a,b)=>b.x-a.x);const md=['🥇','🥈','🥉'];
+      return `<section class="sec" style="margin-top:12px"><div class="eyebrow">⚖️ Eşit şartlarda karşılaştırma</div>
+        <div class="small muted" style="margin:4px 0 8px">Hepsine <b>aynı gün</b> <b>100.000 ₺</b> yatırsaydın, bugün bozdursan <b>stopaj düştükten sonra</b> eline ne geçerdi. Sadece fonun fiyat değişimine bakar; senin ne zaman ne kadar aldığın etkilemez.</div>
+        <div class="chips" style="margin-bottom:8px">${FRP_L.map(([k,l])=>`<button class="chip${FRP===k?' on':''}" data-act="frp" data-v="${k}">${l}</button>`).join('')}</div>
+        ${ok.length?`<table class="tbl" style="width:100%;font-size:13px"><tr><th style="text-align:left">Fon</th><th>Net getiri</th><th>Yıllık</th><th>100.000 ₺ →</th></tr>${ok.map((e,i)=>`<tr><td>${md[i]||''} <span class="fcode">${esc(e.f.code||'FON')}</span></td><td style="text-align:right" class="${e.n>=0?'plus':''}">${pc(e.n)}</td><td style="text-align:right">${pc(e.y)}</td><td style="text-align:right">${TL(e.v)}</td></tr>`).join('')}</table>
+          <div class="small muted" style="margin-top:6px">Brüt getiri: ${ok.map(e=>`${esc(e.f.code||'')} ${pc(e.g)} (stopaj %${nf1(e.rt)})`).join(' · ')}. Başlangıç fiyatı ${fmtD(ok[0].a.d)}, son fiyat ${fmtD(ok[0].b.d)}.</div>`:''}
+        ${E.filter(e=>e.miss).map(e=>`<div class="small muted" style="margin-top:4px"><span class="fcode">${esc(e.f.code||'FON')}</span> bu dönemin başına ait fiyat yok${e.first?` (ilk fiyat ${fmtD(e.first)})`:''}. Fon ekranında "Geçmiş fiyat ekle" ile o günün fiyatını girebilirsin.</div>`).join('')}
+        ${!(S.prices?.funds&&Object.keys(S.prices.funds).length)?'<div class="small muted" style="margin-top:6px">Fiyat geçmişi TEFAS\'tan günde birkaç kez otomatik alınır; ilk veri gelene kadar sadece senin girdiğin fiyatlar kullanılır.</div>':''}</section>
+        ${X.length?`<section class="sec" style="margin-top:12px"><div class="eyebrow">💼 Senin paranla yıllık getiri</div><div class="small muted" style="margin:4px 0 8px">Ne zaman ne kadar yatırıp çektiğini hesaba katar, sonucu <b>yıllığa</b> çevirir (bankaların "yıllık getiri"si gibi). Stopaj düşülmüş. Böylece az tutup az kazananla uzun tutup çok kazanan eşit karşılaştırılır.</div>
+          ${X.map((o,i)=>`<div class="sumline"><span>${md[i]||''} <span class="fcode">${esc(o.f.code||'FON')}</span> ${esc(o.f.task||o.f.name)}</span><b class="${o.x>=0?'plus':''}">${pc(o.x)} yıllık</b></div>`).join('')}</section>`:''}`})()}
     <p class="small muted">Kayıt için ekstra bir şey yapmana gerek yok: fonu "Fon al" ile alıp "Fon sat" ile bozdurduğunda (hesaba geçen net tutarı girerek) her şey buraya kendiliğinden işlenir.</p>`)}
 function fundStats(f){const M=fundMoves(f).filter(x=>x.date<=today());const S_=M.filter(x=>x.fund==='sell');const inn=num(f.openVal)+M.filter(x=>x.fund==='buy').reduce((s,x)=>s+x.amount,0),out=S_.reduce((s,x)=>s+x.amount,0),tax=S_.reduce((s,x)=>s+num(x.tax),0),val=accBalance(f);
   const now=sellEst(f,fundUnits(f),fundPrice(f));const gain=out+val-inn;return {inn,out,tax,val,gain,pct:inn>0?gain/inn*100:0,nowNet:now.net,nowTax:now.tax}}
@@ -3596,6 +3627,7 @@ document.addEventListener('click',async e=>{
     case 'newfund':openSheet(formFund());break;
     case 'fundrep':fundReportSheet();break;
     case 'fry':FRY=el.dataset.v;fundReportSheet();break;
+    case 'frp':FRP=el.dataset.v;keepScroll(fundReportSheet);break;
     case 'editfund':openSheet(formFund(S.accounts.find(a=>a.id===id)));break;
     case 'fundsetup':fundSetupSheet();break;
     case 'fundbuy':{const f=S.accounts.find(a=>a.id===id);if(f){if(f.price==null){fundSheet(id);toast('Önce adet ve birim fiyatı gir');break}openSheet(formFundTrade(f,'buy',num(el.dataset.amt)||0))}break}
@@ -4047,6 +4079,7 @@ document.addEventListener('submit',async e=>{
         await put({k:'account',name,code:c,task:t,bank:String(g('bank'+i)||'').trim(),role:String(g('role'+i)||'').trim(),linkAcc:g('link'+i)||'',taxRate:num(g('tax'+i)),openRate:num(g('tax'+i)),pay:fd.has('pay'+i),atype:'fon',currency:'TRY',openUnits:u,price:pr,priceAt:Date.now(),openVal:r2(u*pr),balance:0,balanceAt:Date.now(),ts:Date.now()+i});n++}
       closeSheet();toast(n?`${n} fon oluşturuldu`:'Yeni fon eklenmedi');break}
     case 'fundinit':{const a=S.accounts.find(x=>x.id===g('id'));const u=num(g('units')),pr=num(g('price'));if(!(pr>0)){toast('Birim fiyatı yaz');return}await put({...a,openUnits:u,price:pr,priceAt:Date.now(),openVal:r2(u*pr)});setTimeout(()=>fundSheet(a.id),250);toast('Kaydedildi');break}
+    case 'fundpast':{const a=S.accounts.find(x=>x.id===g('id'));const d=g('d'),pr=num(g('p'));if(!a||!d||!(pr>0))return;const vals=[...(a.vals||[]).filter(v=>!(v.d===d&&v.p!=null)),{d,p:pr}].sort((x,y)=>x.d.localeCompare(y.d)).slice(-200);await put({...a,vals});toast(`${fmtD(d)} fiyatı kaydedildi`);setTimeout(()=>fundSheet(a.id),250);break}
     case 'fundprice':{const a=S.accounts.find(x=>x.id===g('id'));const pr=num(g('price'));if(!(pr>0))return;const vals=[...(a.vals||[]),{d:today(),p:pr}].slice(-120);await put({...a,price:pr,priceAt:Date.now(),vals});setTimeout(()=>fundSheet(a.id),250);toast('Birim fiyat güncellendi');break}
     case 'fundtrade':{const f=S.accounts.find(x=>x.id===g('id'));const side=g('side');const pr=num(g('price')),u=num(g('units'));const acc=g('acc');if(!(pr>0)||!(u>0)){toast('Fiyat ve adet yaz');return}
       if(side==='sell'&&u>fundUnits(f)+1e-9){toast(`Fonda ${nf6.format(fundUnits(f))} adet var`);return}const gross=r2(u*pr);let amt=gross,extra={rate:fundRate(f)};

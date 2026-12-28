@@ -1,0 +1,6 @@
+# Otomatik fiyatı çekilecek fonlar: her satıra bir TEFAS fon kodu.
+# Sadece fon kodları; adet, tutar ya da kişi bilgisi yazılmaz.
+HLL
+HPV
+ALE
+YLB

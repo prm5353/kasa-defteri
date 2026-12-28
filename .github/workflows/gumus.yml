@@ -1,10 +1,10 @@
-name: Gümüş kuru ve hisse fiyatları
+name: Gümüş kuru, hisse ve fon fiyatları
 on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
   push:
-    paths: ['.github/semboller.txt', '.github/hisse.py']
+    paths: ['.github/semboller.txt', '.github/hisse.py', '.github/fonlar.txt', '.github/fon.py']
 permissions:
   contents: write
 concurrency: gumus
@@ -20,10 +20,16 @@ jobs:
       - name: Hisse fiyatları
         run: python3 .github/hisse.py
         continue-on-error: true
+      - name: Fon fiyatları (TEFAS)
+        run: |
+          git fetch -q origin data:data || true
+          git show data:fon.json > fon_old.json 2>/dev/null || true
+          python3 .github/fon.py
+        continue-on-error: true
       - name: data dalına yaz
         run: |
           git fetch -q origin data:data || true
-          for f in gumus.json hisse.json; do [ -s "$f" ] || git show data:$f > $f 2>/dev/null || true; done
-          mkdir -p /tmp/out && for f in gumus.json hisse.json; do [ -s "$f" ] && cp $f /tmp/out/; done; cd /tmp/out
+          for f in gumus.json hisse.json fon.json; do [ -s "$f" ] || git show data:$f > $f 2>/dev/null || true; done
+          mkdir -p /tmp/out && for f in gumus.json hisse.json fon.json; do [ -s "$f" ] && cp $f /tmp/out/; done; cd /tmp/out
           git init -q -b data && git config user.name "kur-bot" && git config user.email "actions@users.noreply.github.com"
           git add . && git commit -qm "Kurlar ve hisse fiyatları" && git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
