@@ -11,7 +11,7 @@ concurrency: gumus
 jobs:
   kur:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - name: Fibabanka kurları
@@ -24,8 +24,9 @@ jobs:
         run: |
           git fetch -q origin data:data || true
           git show data:fon.json > fon_old.json 2>/dev/null || true
-          python3 .github/fon.py
+          timeout 100 python3 .github/fon.py
         continue-on-error: true
+        timeout-minutes: 2
       - name: data dalına yaz
         run: |
           git fetch -q origin data:data || true

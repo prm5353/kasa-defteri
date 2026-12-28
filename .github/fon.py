@@ -26,9 +26,12 @@ LOG = []
 def get(code, a, b):
     body = urllib.parse.urlencode({"fontip": "YAT", "sfontur": "", "fonkod": code, "fongrup": "", "bastarih": a.strftime("%d.%m.%Y"),
                                    "bittarih": b.strftime("%d.%m.%Y"), "fonturkod": "", "fonunvantip": ""}).encode()
-    r = urllib.request.urlopen(urllib.request.Request(URL, data=body, headers=H), timeout=30).read().decode("utf-8", "replace")
+    r = urllib.request.urlopen(urllib.request.Request(URL, data=body, headers=H), timeout=12).read().decode("utf-8", "replace")
+    if not r.lstrip().startswith("{"): raise ValueError("JSON değil: " + r[:60].replace("\n", " "))
     return json.loads(r).get("data") or []
+T0 = time.time()
 for code in codes:
+    if time.time() - T0 > 75: LOG.append("süre doldu"); break
     have = F.get(code, {})
     start = (now - datetime.timedelta(days=10)) if len(have) > 30 else (now - datetime.timedelta(days=400))
     a = start
@@ -40,8 +43,9 @@ for code in codes:
                 d = datetime.datetime.fromtimestamp(int(row["TARIH"]) / 1000, datetime.timezone.utc) + datetime.timedelta(hours=3)
                 if p > 0: have[d.strftime("%Y-%m-%d")] = round(p, 6)
         except Exception as e:
-            LOG.append(f"{code} {a:%d.%m}-{b:%d.%m}: {str(e)[:80]}")
+            LOG.append(f"{code} {a:%d.%m}-{b:%d.%m}: {str(e)[:80]}"); print(LOG[-1]); break
         a = b + datetime.timedelta(days=1); time.sleep(0.5)
+        if time.time() - T0 > 75: break
     if have: F[code] = dict(sorted(have.items())[-420:])
 json.dump({"source": "TEFAS", "updated": now.isoformat(timespec="seconds"), "f": F, "log": LOG[-12:]}, open("fon.json", "w"), ensure_ascii=False)
 print({k: len(v) for k, v in F.items()}, LOG[-3:])
