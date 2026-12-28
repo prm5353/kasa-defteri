@@ -1547,7 +1547,12 @@ def main():
         page.fill(f"#sheetBody form[data-form=lump] input[name=a_{page.evaluate('S.persons[0].id')}]", "7500"); page.click("#sheetBody form[data-form=lump] button[type=submit]"); page.wait_for_timeout(500)
         page.evaluate("closeAll();tab='kart';render()"); page.wait_for_timeout(300)
         row = page.evaluate("[...document.querySelectorAll('.crow')].find(r=>r.textContent.includes('Onun kartı'))?.querySelector('.amt').textContent")
-        check("kartlarım listesinde o kişinin girilen tutarı büyük görünür", row and "7.500" in row and page.evaluate("personName(S.persons[0].id)") in row, row)
+        check("kartlarım listesinde benim payım büyük (0), dönem içi toplam 7.500 küçük", row and "dönem içi toplam 7.500" in row and page.evaluate("document.querySelector('.crow .mine')") is not None, row)
+        R = page.evaluate("(()=>{const c=cardById('ckx');const st=cardState(c);return [stmtLeft(c,st.last.cut),stmt(c,st.last.cut).total]})()")
+        page.evaluate("saveTx([{id:'pyk1',type:'transfer',amount:999999,date:today(),account:'Banka',toCardId:'ckx',merchant:'ödeme',ts:Date.now()}])"); page.wait_for_timeout(400)
+        R2 = page.evaluate("(()=>{const c=cardById('ckx');const st=cardState(c);return [stmtLeft(c,st.last.cut),stmtPaidLbl(c,st.last.cut)]})()")
+        check("ödeme yapılınca eski ekstre 'ödendi' görünür (ödendi işareti olmasa da)", R2[0] == 0 and "ödendi" in R2[1], [R, R2])
+        page.evaluate("saveTx([],['pyk1'])"); page.wait_for_timeout(300)
         page.evaluate("tab='ana';render()")
 
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
