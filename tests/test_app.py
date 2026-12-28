@@ -1541,6 +1541,15 @@ def main():
         check("açınca taksit günü gelince düşer", page.evaluate("livePortions().find(p=>p.id==='ti2'&&p.pi===2)?.pdate") == "2026-11-15")
         page.evaluate("closeAll()")
 
+        print("Başkasının kullandığı kartta toplu tutar")
+        page.evaluate("put({id:'chd',k:'card',name:'Onun kartı',limit:0,cutDay:25,dueDay:5,holderId:S.persons[0].id,ts:Date.now()})"); page.wait_for_timeout(300)
+        page.evaluate("closeAll();openSheet(formLump('chd','open'))"); page.wait_for_timeout(200)
+        page.fill(f"#sheetBody form[data-form=lump] input[name=a_{page.evaluate('S.persons[0].id')}]", "7500"); page.click("#sheetBody form[data-form=lump] button[type=submit]"); page.wait_for_timeout(500)
+        page.evaluate("closeAll();tab='kart';render()"); page.wait_for_timeout(300)
+        row = page.evaluate("[...document.querySelectorAll('.crow')].find(r=>r.textContent.includes('Onun kartı'))?.querySelector('.amt').textContent")
+        check("kartlarım listesinde o kişinin girilen tutarı büyük görünür", row and "7.500" in row and page.evaluate("personName(S.persons[0].id)") in row, row)
+        page.evaluate("tab='ana';render()")
+
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
         c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
         page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)
