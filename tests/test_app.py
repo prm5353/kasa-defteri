@@ -1528,6 +1528,18 @@ def main():
         check("⇅ ile nereden/nereye yer değiştirir", R[0] == "Akbank Euro" and R[1] == "Akbank TL" and "€" in R[2], R)
         page.evaluate("closeAll()")
 
+        print("Taksit kartta günü gelince ya da kesimde")
+        page.evaluate("Promise.all([put({id:'cim1',k:'card',name:'Gün',limit:0,cutDay:25,dueDay:5,ts:1}),put({id:'cim2',k:'card',name:'Kesim',limit:0,cutDay:25,dueDay:5,instMode:'cut',ts:2})]).then(()=>saveTx([{id:'ti1',type:'gider',cardId:'cim1',amount:3000,inst:3,date:'2026-10-15',personId:'me',category:'Diğer',merchant:'T1',ts:1},{id:'ti2',type:'gider',cardId:'cim2',amount:3000,inst:3,date:'2026-10-15',personId:'me',category:'Diğer',merchant:'T2',ts:2}]))"); page.wait_for_timeout(600)
+        R = page.evaluate("['ti1','ti2'].map(id=>livePortions().find(p=>p.id===id&&p.pi===2)?.pdate)")
+        check("günü gelince: 2. taksit 15 Kas; kesimde: yeni dönemin ilk günü 26 Eki", R == ["2026-11-15", "2026-10-26"], R)
+        R = page.evaluate("['cim1','cim2'].map(id=>r2(stmt(cardById(id),'2026-11-25').total))")
+        check("iki şekilde de ekstre toplamı aynı", R[0] == R[1] == 1000, R)
+        page.evaluate("closeAll();openSheet(formCard(cardById('cim2')))"); page.wait_for_timeout(200)
+        check("kart ayarında seçenek kapalı görünür", page.evaluate("document.querySelector('#sheetBody input[name=instDayMode]').checked") is False)
+        page.click("#sheetBody input[name=instDayMode]"); page.click("#sheetBody form[data-form=card] button[type=submit]"); page.wait_for_timeout(500)
+        check("açınca taksit günü gelince düşer", page.evaluate("livePortions().find(p=>p.id==='ti2'&&p.pi===2)?.pdate") == "2026-11-15")
+        page.evaluate("closeAll()")
+
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
         c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
         page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)
