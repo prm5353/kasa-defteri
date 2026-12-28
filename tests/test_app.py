@@ -1555,6 +1555,16 @@ def main():
         page.evaluate("saveTx([],['pyk1'])"); page.wait_for_timeout(300)
         page.evaluate("tab='ana';render()")
 
+        print("Kesim tarihini düzelt (banka henüz kesmedi)")
+        page.evaluate("put({id:'cfx',k:'card',name:'Fix',limit:0,cutDay:5,dueDay:15,ts:Date.now()}).then(()=>saveTx([{id:'cf1',type:'gider',cardId:'cfx',amount:300,date:'2026-11-02',personId:'me',category:'Diğer',merchant:'X',ts:1}]))"); page.wait_for_timeout(500)
+        R0 = page.evaluate("lastCut(cardById('cfx'))")
+        page.evaluate("closeAll();openSheet(formCutFix('cfx',lastCut(cardById('cfx'))))"); page.wait_for_timeout(200)
+        page.fill("#sheetBody form[data-form=cutfix] input[name=cutDate]", "2026-11-12"); page.fill("#sheetBody form[data-form=cutfix] input[name=dueDate]", "2026-11-22")
+        page.click("#sheetBody form[data-form=cutfix] button[type=submit]"); page.wait_for_timeout(500)
+        R = page.evaluate("(()=>{const c=cardById('cfx');const st=cardState(c);return [st.last.cut,st.open.cut,curPer(c,st).tot]})()")
+        check("ileri tarih yazınca ekstre kesilmemiş olur, harcama dönem içine döner", R0 == "2026-11-05" and R[1] == "2026-11-12" and R[2] == 300, [R0, R])
+        page.evaluate("closeAll()")
+
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
         c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
         page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)
