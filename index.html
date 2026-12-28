@@ -680,7 +680,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v178';
+const APP_VER='v179';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -1977,11 +1977,16 @@ function fundSales(f){const L=[];const ou=num(f.openUnits);if(ou>0)L.push({u:ou,
     let k=u,cost=0,dd=0;while(k>1e-9&&L.length){const l=L[0];const d=Math.min(k,l.u);cost+=d*l.p;dd+=d*daysBetween(l.d,x.date);l.u-=d;k-=d;if(l.u<=1e-9)L.shift()}
     const net=num(x.amount),tax=num(x.tax),gross=num(x.gross)||net+tax;out.push({x,f,date:x.date,units:u,gross,tax,net,cost:r2(cost),gain:r2(gross-cost),ngain:r2(net-cost),days:u>0?Math.round(dd/u):0})});return out}
 /* EŞİT ŞARTLARDA: aynı gün, aynı tutar (100.000 ₺), aynı vergi kuralıyla. Sadece birim fiyat değişimi; senin alış zamanın ve tutarın etkilemez. */
+/* bozdurmalardan öğrenilen gerçek kesinti: toplam stopaj ÷ toplam brüt kazanç (hesaba geçen ile brüt arasındaki fark) */
+function fundTaxLearn(f){const Sx=fundSales(f).filter(s=>s.gain>0.5);const g=Sx.reduce((a,s)=>a+s.gain,0),t=Sx.reduce((a,s)=>a+s.tax,0);return g>0?{r:t/g*100,n:Sx.length}:null}
+/* gerçek bozdurmalarla eşit şart: her bozdurmanın net getirisini (hesaba geçen ÷ maliyet) yıllığa çevirip maliyetle ağırlıklı ortalar → "100.000 ₺ 1 yıl tutsaydın" */
+function fundSaleEq(f){const Sx=fundSales(f).filter(s=>s.cost>0.5&&s.days>=7);if(!Sx.length)return null;const w=Sx.reduce((a,s)=>a+s.cost,0);
+  const y=Sx.reduce((a,s)=>a+s.cost*(Math.pow(s.net/s.cost,365/s.days)-1),0)/w*100;const L=fundTaxLearn(f);return {f,y,v:100000*(1+y/100),n:Sx.length,tr:L?.r,days:Math.round(Sx.reduce((a,s)=>a+s.days*s.cost,0)/w)}}
 const FRP_L=[['30','1 ay'],['91','3 ay'],['182','6 ay'],['ytd','Yılbaşından'],['365','1 yıl']];let FRP='91';
 function eqReturns(per){const td=today();const st=per==='ytd'?td.slice(0,4)+'-01-01':addDays(td,-(+per));const days=Math.max(1,daysBetween(st,td));
   return fundAccs().filter(f=>f.price!=null||fundPH(f).length).map(f=>{const H=fundPH(f);const a=fPriceOn(f,st,H),b=fPriceOn(f,td,H)||(H.length?{d:H[H.length-1][0],p:H[H.length-1][1]}:null);
-    if(!a||!b||!(a.p>0)||b.d<=a.d)return {f,miss:true,first:H[0]?.[0]};const g=b.p/a.p-1;const rt=num(fundRate(f))/100;const n=g>0?g*(1-rt):g;
-    return {f,a,b,g:g*100,n:n*100,y:(Math.pow(1+n,365/days)-1)*100,v:100000*(1+n),days,rt:rt*100}}).sort((p,q)=>(p.miss?1:0)-(q.miss?1:0)||(q.n||0)-(p.n||0))}
+    if(!a||!b||!(a.p>0)||b.d<=a.d)return {f,miss:true,first:H[0]?.[0]};const g=b.p/a.p-1;const TLr=fundTaxLearn(f);const rt=(TLr?TLr.r:num(fundRate(f)))/100;const n=g>0?g*(1-rt):g;
+    return {f,a,b,g:g*100,n:n*100,y:(Math.pow(1+n,365/days)-1)*100,v:100000*(1+n),days,rt:rt*100,learned:!!TLr}}).sort((p,q)=>(p.miss?1:0)-(q.miss?1:0)||(q.n||0)-(p.n||0))}
 /* senin paranla yıllık getiri (para ağırlıklı, XIRR): alışlar −, bozdurmalar + (net), bugünkü değer + (stopaj düşülmüş) */
 function xirr(F){if(F.length<2||!F.some(x=>x[1]>0)||!F.some(x=>x[1]<0))return null;const t0=F[0][0];const fv=r=>F.reduce((s,[d,v])=>s+v/Math.pow(1+r,daysBetween(t0,d)/365),0);
   let lo=-0.99,hi=10;if(fv(lo)*fv(hi)>0)return null;for(let i=0;i<100;i++){const m=(lo+hi)/2;if(fv(lo)*fv(m)<=0)hi=m;else lo=m}return (lo+hi)/2*100}
@@ -2011,9 +2016,13 @@ function fundReportSheet(){shReg('fundrep',fundReportSheet);const R=fundReport(F
         <div class="small muted" style="margin:4px 0 8px">Hepsine <b>aynı gün</b> <b>100.000 ₺</b> yatırsaydın, bugün bozdursan <b>stopaj düştükten sonra</b> eline ne geçerdi. Sadece fonun fiyat değişimine bakar; senin ne zaman ne kadar aldığın etkilemez.</div>
         <div class="chips" style="margin-bottom:8px">${FRP_L.map(([k,l])=>`<button class="chip${FRP===k?' on':''}" data-act="frp" data-v="${k}">${l}</button>`).join('')}</div>
         ${ok.length?`<table class="tbl" style="width:100%;font-size:13px"><tr><th style="text-align:left">Fon</th><th>Net getiri</th><th>Yıllık</th><th>100.000 ₺ →</th></tr>${ok.map((e,i)=>`<tr><td>${md[i]||''} <span class="fcode">${esc(e.f.code||'FON')}</span></td><td style="text-align:right" class="${e.n>=0?'plus':''}">${pc(e.n)}</td><td style="text-align:right">${pc(e.y)}</td><td style="text-align:right">${TL(e.v)}</td></tr>`).join('')}</table>
-          <div class="small muted" style="margin-top:6px">Brüt getiri: ${ok.map(e=>`${esc(e.f.code||'')} ${pc(e.g)} (stopaj %${nf1(e.rt)})`).join(' · ')}. Başlangıç fiyatı ${fmtD(ok[0].a.d)}, son fiyat ${fmtD(ok[0].b.d)}.</div>`:''}
+          <div class="small muted" style="margin-top:6px">Brüt getiri: ${ok.map(e=>`${esc(e.f.code||'')} ${pc(e.g)} (stopaj %${nf1(e.rt)}${e.learned?', senin bozdurmalarından':''})`).join(' · ')}. Başlangıç fiyatı ${fmtD(ok[0].a.d)}, son fiyat ${fmtD(ok[0].b.d)}.</div>`:''}
         ${E.filter(e=>e.miss).map(e=>`<div class="small muted" style="margin-top:4px"><span class="fcode">${esc(e.f.code||'FON')}</span> bu dönemin başına ait fiyat yok${e.first?` (ilk fiyat ${fmtD(e.first)})`:''}. Fon ekranında "Geçmiş fiyat ekle" ile o günün fiyatını girebilirsin.</div>`).join('')}
         ${!(S.prices?.funds&&Object.keys(S.prices.funds).length)?'<div class="small muted" style="margin-top:6px">Fiyat geçmişi TEFAS\'tan günde birkaç kez otomatik alınır; ilk veri gelene kadar sadece senin girdiğin fiyatlar kullanılır.</div>':''}</section>
+        ${(()=>{const Q=fundAccs().map(fundSaleEq).filter(Boolean).sort((a,b)=>b.y-a.y);if(!Q.length)return '';
+          return `<section class="sec" style="margin-top:12px"><div class="eyebrow">🧾 Gerçek bozdurmalarımla eşit şartlar</div><div class="small muted" style="margin:4px 0 8px">Bozdururken <b>hesaba geçen para</b> ile <b>kesilen stopaj</b> kullanılır. Her bozdurmanın net getirisi, tuttuğun gün sayısına göre <b>1 yıla</b> çevrilir; farklı tutar ve sürelerdeki bozdurmalar böylece aynı ölçüye gelir.</div>
+          <table class="tbl" style="width:100%;font-size:13px"><tr><th style="text-align:left">Fon</th><th>Kesilen</th><th>Net yıllık</th><th>100.000 ₺ 1 yılda →</th></tr>${Q.map((o,i)=>`<tr><td>${md[i]||''} <span class="fcode">${esc(o.f.code||'FON')}</span></td><td style="text-align:right">${o.tr!=null?'%'+nf1(o.tr):'—'}</td><td style="text-align:right" class="${o.y>=0?'plus':''}">${pc(o.y)}</td><td style="text-align:right">${TL(o.v)}</td></tr>`).join('')}</table>
+          <div class="small muted" style="margin-top:6px">"Kesilen": kazancının yüzde kaçı stopaja gitti (brüt − hesaba geçen). ${Q.map(o=>`${esc(o.f.code||'')}: ${o.n} bozdurma, ort. ${o.days} gün`).join(' · ')}. 7 günden kısa tutulanlar yıllığa çevrilmez.</div></section>`})()}
         ${X.length?`<section class="sec" style="margin-top:12px"><div class="eyebrow">💼 Senin paranla yıllık getiri</div><div class="small muted" style="margin:4px 0 8px">Ne zaman ne kadar yatırıp çektiğini hesaba katar, sonucu <b>yıllığa</b> çevirir (bankaların "yıllık getiri"si gibi). Stopaj düşülmüş. Böylece az tutup az kazananla uzun tutup çok kazanan eşit karşılaştırılır.</div>
           ${X.map((o,i)=>`<div class="sumline"><span>${md[i]||''} <span class="fcode">${esc(o.f.code||'FON')}</span> ${esc(o.f.task||o.f.name)}</span><b class="${o.x>=0?'plus':''}">${pc(o.x)} yıllık</b></div>`).join('')}</section>`:''}`})()}
     <p class="small muted">Kayıt için ekstra bir şey yapmana gerek yok: fonu "Fon al" ile alıp "Fon sat" ile bozdurduğunda (hesaba geçen net tutarı girerek) her şey buraya kendiliğinden işlenir.</p>`)}
