@@ -1563,6 +1563,12 @@ def main():
         page.click("#sheetBody form[data-form=cutfix] button[type=submit]"); page.wait_for_timeout(500)
         R = page.evaluate("(()=>{const c=cardById('cfx');const st=cardState(c);return [st.last.cut,st.open.cut,curPer(c,st).tot]})()")
         check("ileri tarih yazınca ekstre kesilmemiş olur, harcama dönem içine döner", R0 == "2026-11-05" and R[1] == "2026-11-12" and R[2] == 300, [R0, R])
+        page.evaluate("put({id:'cfy',k:'card',name:'Fix2',limit:0,cutDay:5,dueDay:15,ts:Date.now()}).then(()=>saveTx([{id:'cy1',type:'gider',cardId:'cfy',amount:900,date:'2026-11-05',personId:S.persons[0].id,category:'',merchant:'Fix2 ekstresi',lump:'stmt',stmtCut:'2026-11-05',ts:1},{id:'cy2',type:'gider',cardId:'cfy',amount:100,date:'2026-10-20',personId:'me',category:'Diğer',merchant:'eski sabit',stmtCut:'2026-10-31',ts:2}]))"); page.wait_for_timeout(500)
+        page.evaluate("closeAll();openSheet(formCutFix('cfy','2026-11-05'))"); page.wait_for_timeout(200)
+        page.fill("#sheetBody form[data-form=cutfix] input[name=cutDate]", "2026-11-12"); page.fill("#sheetBody form[data-form=cutfix] input[name=dueDate]", "2026-11-22")
+        page.click("#sheetBody form[data-form=cutfix] button[type=submit]"); page.wait_for_timeout(500)
+        R = page.evaluate("(()=>{const c=cardById('cfy');const t=S.tx.find(x=>x.id==='cy1');const p2=livePortions().find(p=>p.id==='cy2');return [t.stmtCut,t.lump,curPer(c,cardState(c)).tot,p2.pcut]})()")
+        check("önceden kesilmiş sayılan toplu tutar dönem içine geçer; olmayan kesime bağlı kayıt sonraki kesime oturur", R[0] == "2026-11-12" and R[1] == "open" and R[2] == 1000 and R[3] == "2026-11-12", R)
         page.evaluate("closeAll()")
 
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")

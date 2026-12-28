@@ -651,7 +651,7 @@ function parseCat(str){if(!str)return null;const[m,s]=String(str).split(/›|\|/
 /* ===================== HESAPLAR ===================== */
 function portions(t){
   const n=Math.max(1,Math.round(t.inst||1));const per=t.amount/n;
-  if(n===1){const cd=t.cardId?S.cards.find(c=>c.id===t.cardId):null;return [{...t,pdate:t.date,pamount:t.amount,pi:1,pn:1,pcut:cd&&hasDays(cd)?(t.stmtCut||cutFor(cd,t.date)):null}]}
+  if(n===1){const cd=t.cardId?S.cards.find(c=>c.id===t.cardId):null;return [{...t,pdate:t.date,pamount:t.amount,pi:1,pn:1,pcut:cd&&hasDays(cd)?(t.stmtCut?cutFor(cd,t.stmtCut):cutFor(cd,t.date)):null}]}
   const done=t.nextDate?Math.max(0,Math.round(t.instDone||0)):0;let first=t.nextDate||t.date;
   const card=t.cardId?S.cards.find(c=>c.id===t.cardId):null;
   /* kesim günü sonradan değiştiyse (25→24) kayıtlı taksit tarihini en yakın kesime oturt */
@@ -662,7 +662,7 @@ function portions(t){
     if(j===0)pd=first;
     else if(cut){cut=cutFor(card,addDays(cut,1));pd=instDay(card,cut,+String(t.date).slice(8,10))}
     else pd=addMonths(first,j);
-    out.push({...t,pdate:pd,pamount:per,pi:done+j+1,pn:n,pcut:cut?(j===0&&t.stmtCut?t.stmtCut:cutFor(card,pd)):null});
+    out.push({...t,pdate:pd,pamount:per,pi:done+j+1,pn:n,pcut:cut?(j===0&&t.stmtCut?cutFor(card,t.stmtCut):cutFor(card,pd)):null});
   }
   return out;
 }
@@ -682,7 +682,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v184';
+const APP_VER='v185';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -4231,6 +4231,7 @@ document.addEventListener('submit',async e=>{
       if(f.dataset.form==='catnew'){if(catEditMode||!catTarget)openCatPop(undefined,sb?m:undefined);else setCat(catVal(m,sb))}else{toast('Eklendi');setTimeout(()=>{settingsSheet();const d=[...document.querySelectorAll('.catedit')].find(x=>x.querySelector('summary span')?.textContent===m);if(d)d.open=true},150)}break}
     case 'cutfix':{const c=cardById(g('id'));const cut=g('cut'),nc=g('cutDate'),nd=g('dueDate');if(!nc||!nd)return;if(nd<nc){toast('Son ödeme kesimden önce olamaz');return}
       const cuts={};Object.entries(c.cuts||{}).forEach(([k,v])=>{if(k.slice(0,7)!==nc.slice(0,7)&&k.slice(0,7)!==cut.slice(0,7))cuts[k]=v});cuts[nc]=nd;await put({...c,cuts});
+      {const mv=S.tx.filter(t=>t.cardId===c.id&&t.stmtCut===cut&&nc!==cut).map(t=>{const o={...t,stmtCut:nc};if(nc>today()&&t.lump==='stmt'){o.lump='open';o.merchant=`${c.name} dönem içi kullanım`}return o});if(mv.length)await saveTx(mv)}
       const ex=S.stmts.find(x=>x.cardId===c.id&&x.cut===cut);if(ex&&nc!==cut&&!ex.paid&&ex.manualTotal==null)await del(ex.id);
       toast(nc>today()?`Ekstre henüz kesilmedi · kesim ${fmtD(nc)}`:`Kesim tarihi ${fmtD(nc)} oldu`,5000);cardTab[c.id]=nc>today()?'cur':'last';openSheet(head(esc(c.name))+cardBlock(cardById(c.id),cardState(cardById(c.id))));break}
     case 'cutcard':{let c=cardById(g('id'));let cut=g('cut');const bank=r2(num(g('amount')));if(!(bank>=0))return;
