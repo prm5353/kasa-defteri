@@ -682,7 +682,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v185';
+const APP_VER='v186';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -3291,7 +3291,8 @@ function formRec(r,dir){
   r=r||{dir:dir||'gelir',day:1};const mk=planMonth;const curNo=r.startNo?r.startNo+monthsBetween(r.startMonth,mk):'';
   return head(r.id?'Sabit kalemi düzenle':'Yeni sabit kalem')+`<form data-form="rec"><input type="hidden" name="id" value="${esc(r.id||'')}">
     <div class="two"><label class="f">Tür<select id="rDir" name="dir">${opt('gelir','Gelir',r.dir)}${opt('gider','Gider',r.dir)}${opt('hedef','Birikim hedefi',r.dir)}</select></label><label class="f">Adı<input id="rName" name="name" required value="${esc(r.name||'')}" placeholder="ör. Maaş, Kira, Altın"></label></div>
-    <div class="two"><label class="f">Aylık tutar (₺)<input id="rAmt" name="amount" type="number" required value="${r.amount??''}"></label><label class="f">Her ayın kaçı<input id="rDay" name="day" type="number" min="1" max="31" required value="${r.day||1}"></label></div>
+    ${(()=>{if(!r.id)return '';const o=recOcc(r,mk);if(!o)return '';return o.done?`<div class="banner" style="margin:0 0 8px"><span>${monthLabel(mk)} ${r.dir==='gelir'?'geliri':'ödemesi'} <b>${TL(o.paid)}</b> olarak <b>${r.dir==='gelir'?'geldi':'ödendi'}</b> kaydedildi. Tutarı değiştirirsen <b>${monthLabel(addMonths(mk+'-01',1).slice(0,7))}</b>'dan itibaren geçerli olur. Bu ayınkini değiştirmek için Gelen-Giden'de bu ayın satırına dokun ve gelen tutarı düzelt.</span></div>`:''})()}
+    <div class="two"><label class="f">Aylık tutar (₺)<input id="rAmt" name="amount" type="number" step="any" required value="${r.id?r2(recBase(r,mk)):(r.amount??'')}"></label><label class="f">Her ayın kaçı<input id="rDay" name="day" type="number" min="1" max="31" required value="${r.day||1}"></label></div>
     <div class="two"><label class="f">${monthLabel(mk)}'da kaçıncı ödeme<input id="rNo" name="no" type="number" min="1" value="${curNo}" placeholder="yoksa boş"></label><label class="f">Toplam kaç ödeme<input id="rCnt" name="count" type="number" min="1" value="${r.count||''}" placeholder="bilinmiyorsa boş"></label></div>
     <label class="f">Hesap<select id="rAcc" name="account">${accOpts(r.account||S.accounts[0]?.name||'')}</select></label>
     <label class="chk small" style="display:flex;gap:8px;align-items:flex-start;margin:2px 0 10px"><input type="checkbox" name="asset" ${r.id?(isAssetRec(r)?'checked':''):''} style="margin-top:2px"><span><b>Varlık ya da kredi</b> · araç/ev taksiti, banka kredisi, başkası adına çektiğin kredinin geri gelen parası. Tabloda ayrı grupta durur; gelir ya da harcama sayılmaz, sadece hesabına girer/çıkar.</span></label>
@@ -4151,8 +4152,8 @@ document.addEventListener('submit',async e=>{
       closeSheet();toast('Kaydedildi');break}
     case 'plan':await put({id:g('id')||undefined,k:'plan',name:g('name'),who:g('who'),total:num(g('total')),installment:num(g('installment')),day:Math.round(num(g('day')))||1,already:num(g('already')),account:g('account')||''});closeSheet();toast('Kaydedildi');break;
     case 'rec':{const ex=S.recs.find(r=>r.id===g('id'));const no=Math.round(num(g('no')));const na=num(g('amount'));let amounts=ex?.amounts;
-      if(ex&&Math.abs(na-recBase(ex,planMonth))>0.005){const cur=today().slice(0,7);const from=planMonth>cur?planMonth:cur;amounts=[...(ex.amounts||[{from:'0000-00',amount:ex.amount}])].filter(a=>a.from<from);amounts.push({from,amount:na})}
-      await put({...(ex||{}),amounts,id:g('id')||undefined,k:'rec',dir:g('dir'),name:g('name').trim(),amount:num(g('amount')),day:Math.round(num(g('day')))||1,...(no?recStart(planMonth,no,ex?.startMonth):{startMonth:ex?.startMonth||planMonth,startNo:undefined}),count:Math.round(num(g('count')))||undefined,account:g('account')||'',asset:fd.has('asset')});closeSheet();toast('Kaydedildi');break}
+      let fromMsg='';if(ex&&Math.abs(na-recBase(ex,planMonth))>0.005){const cur=today().slice(0,7);let from=planMonth>cur?planMonth:cur;if(recOcc(ex,from)?.done)from=addMonths(from+'-01',1).slice(0,7);fromMsg=` · yeni tutar ${monthLabel(from)}'dan itibaren`;amounts=[...(ex.amounts||[{from:'0000-00',amount:ex.amount}])].filter(a=>a.from<from);amounts.push({from,amount:na})}
+      await put({...(ex||{}),amounts,id:g('id')||undefined,k:'rec',dir:g('dir'),name:g('name').trim(),amount:num(g('amount')),day:Math.round(num(g('day')))||1,...(no?recStart(planMonth,no,ex?.startMonth):{startMonth:ex?.startMonth||planMonth,startNo:undefined}),count:Math.round(num(g('count')))||undefined,account:g('account')||'',asset:fd.has('asset')});closeSheet();toast('Kaydedildi'+fromMsg,5000);break}
     case 'loanfor':{const who=g('who').trim();const no=Math.round(num(g('no')))||1;const cnt=Math.round(num(g('count')))||undefined;const acc=g('account')||'';const base={k:'rec',...recStart(planMonth,no),count:cnt,account:acc,asset:true,loanFor:who};
       await put({...base,id:newId(),dir:'gelir',name:`${who} · kredi taksiti gelir`,amount:num(g('inAmt')),day:Math.round(num(g('inDay')))||1});
       await put({...base,id:newId(),dir:'gider',name:`${who} adına kredi taksiti`,amount:num(g('outAmt')),day:Math.round(num(g('outDay')))||1});

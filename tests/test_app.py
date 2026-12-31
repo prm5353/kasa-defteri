@@ -1571,6 +1571,15 @@ def main():
         check("önceden kesilmiş sayılan toplu tutar dönem içine geçer; olmayan kesime bağlı kayıt sonraki kesime oturur", R[0] == "2026-11-12" and R[1] == "open" and R[2] == 1000 and R[3] == "2026-11-12", R)
         page.evaluate("closeAll()")
 
+        print("Sabit geliri güncelleme")
+        page.evaluate("put({id:'rg1',k:'rec',dir:'gelir',name:'Test maaş',amount:1000,day:1,startMonth:'2026-10',account:'Banka'}).then(()=>saveTx([{id:'rgt',type:'gelir',amount:1000,date:'2026-11-01',account:'Banka',recId:'rg1',recMonth:'2026-11',merchant:'Test maaş',ts:1}]))"); page.wait_for_timeout(500)
+        page.evaluate("planMonth=today().slice(0,7);closeAll();openSheet(formRec(S.recs.find(r=>r.id==='rg1')))"); page.wait_for_timeout(200)
+        check("bu ay geldiyse formda uyarı: yeni tutar gelecek aydan", "geldi" in page.inner_text("#sheetBody form[data-form=rec]") and "Aralık" in page.inner_text("#sheetBody form[data-form=rec]"))
+        page.fill("#rAmt", "1500"); page.click("#sheetBody form[data-form=rec] button[type=submit]"); page.wait_for_timeout(500)
+        R = page.evaluate("(()=>{const r=S.recs.find(x=>x.id==='rg1');return [recBase(r,'2026-11'),recBase(r,'2026-12'),recOcc(r,'2026-12').amount]})()")
+        check("yeni tutar aralıktan itibaren nakit akışına girer", R == [1000, 1500, 1500], R)
+        page.evaluate("closeAll()")
+
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
         c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
         page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)
@@ -1625,7 +1634,7 @@ def main():
         check("hesap sırası ↑ ile değişir ve kalıcı olur", n1[-2] == n0[-1] and n1[-1] == n0[-2], [n0, n1])
         f0 = page.evaluate("fundAccs().map(a=>a.name)")
         if len(f0) > 1:
-            page.evaluate("ordSheet('fund')"); page.wait_for_timeout(200)
+            page.evaluate("closeAll()"); page.wait_for_timeout(700); page.evaluate("ordSheet('fund')"); page.wait_for_timeout(300)
             page.locator("#sheetBody [data-act=ordmv][data-v='1']").first.click(); page.wait_for_timeout(600)
             f1 = page.evaluate("fundAccs().map(a=>a.name)")
             check("fon sırası ↓ ile değişir", f1[0] == f0[1] and f1[1] == f0[0], [f0, f1])
