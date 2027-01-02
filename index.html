@@ -683,7 +683,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v188';
+const APP_VER='v189';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -4239,7 +4239,7 @@ document.addEventListener('submit',async e=>{
     case 'cutfix':{const c=cardById(g('id'));const cut=g('cut'),nc=g('cutDate'),nd=g('dueDate');if(!nc||!nd)return;if(nd<nc){toast('Son ödeme kesimden önce olamaz');return}
       const cuts={};Object.entries(c.cuts||{}).forEach(([k,v])=>{if(k.slice(0,7)!==nc.slice(0,7)&&k.slice(0,7)!==cut.slice(0,7))cuts[k]=v});cuts[nc]=nd;if(nc.slice(0,7)!==cut.slice(0,7)&&(nc>cut))cuts[cut.slice(0,7)]='skip';await put({...c,cuts});
       {const mv=S.tx.filter(t=>t.cardId===c.id&&t.stmtCut===cut&&nc!==cut).map(t=>{const o={...t,stmtCut:nc};if(nc>today()&&t.lump==='stmt'){o.lump='open';o.merchant=`${c.name} dönem içi kullanım`}return o});if(mv.length)await saveTx(mv)}
-      const ex=S.stmts.find(x=>x.cardId===c.id&&x.cut===cut);if(ex&&nc!==cut&&!ex.paid&&ex.manualTotal==null)await del(ex.id);
+      const ex=S.stmts.find(x=>x.cardId===c.id&&x.cut===cut);if(ex&&nc!==cut){if(nc>today()&&!ex.paid&&ex.manualTotal==null)await del(ex.id);else if(nc<=today())await put({...ex,cut:nc,due:nd})}
       toast(nc>today()?`Ekstre henüz kesilmedi · kesim ${fmtD(nc)}`:`Kesim tarihi ${fmtD(nc)} oldu`,5000);cardTab[c.id]=nc>today()?'cur':'last';openSheet(head(esc(c.name))+cardBlock(cardById(c.id),cardState(cardById(c.id))));break}
     case 'cutcard':{let c=cardById(g('id'));let cut=g('cut');const bank=r2(num(g('amount')));if(!(bank>=0))return;
       {const nc=g('cutDate')||cut,nd=g('dueDate');if(nc>today()){toast('Kesim tarihi bugünden sonra olamaz');return}
