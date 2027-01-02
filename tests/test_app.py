@@ -1593,6 +1593,16 @@ def main():
         check("kesilen ekstre toplu girişinde 'sadece banka kestiyse' uyarısı", "kestiyse" in page.inner_text("#sheetBody"))
         page.evaluate("closeAll()")
 
+        print("Kesim/son ödeme günü değişince eski borç değişmez")
+        page.evaluate("put({id:'cdc',k:'card',name:'Gün değişti',limit:0,cutDay:25,dueDay:4,ts:Date.now()}).then(()=>saveTx([{id:'cd1',type:'gider',cardId:'cdc',amount:800,date:'2026-10-20',personId:'me',category:'Diğer',merchant:'Eski',ts:1},{id:'cd2',type:'gider',cardId:'cdc',amount:300,date:'2026-11-05',personId:'me',category:'Diğer',merchant:'Yeni',ts:2}]))"); page.wait_for_timeout(500)
+        R0 = page.evaluate("(()=>{const c=cardById('cdc');const st=cardState(c);return [st.last.cut,r2(debtSplit(c,st).old),st.open.cut]})()")
+        page.evaluate("closeAll();openSheet(formCard(cardById('cdc')))"); page.wait_for_timeout(200)
+        page.fill("#sheetBody form[data-form=card] input[name=cutDay]", "1"); page.fill("#sheetBody form[data-form=card] input[name=dueDay]", "11")
+        page.click("#sheetBody form[data-form=card] button[type=submit]"); page.wait_for_timeout(500)
+        R1 = page.evaluate("(()=>{const c=cardById('cdc');const st=cardState(c);return [st.last.cut,r2(debtSplit(c,st).old),st.open.cut,curPer(c,st).tot]})()")
+        check("günler değişince son ekstre ve borcu aynı kalır, dönem yeni kesime kadar uzar", R0[:2] == R1[:2] and R1[2] == "2026-12-01" and R1[3] == 300, [R0, R1])
+        page.evaluate("closeAll()")
+
         print("Yatırım hesabı (Midas) kullanılabilir para sayılmaz")
         c0 = page.evaluate("cashNow()"); nw0 = page.evaluate("netWorth().total")
         page.evaluate("put({k:'account',name:'Midas yatırım hesabı',atype:'vadesiz',currency:'TRY',balance:105000,balanceAt:Date.now()-1000,ts:Date.now()}).then(()=>{ls.set('kd_inv1','');return fixInvAcc()})"); page.wait_for_timeout(700)

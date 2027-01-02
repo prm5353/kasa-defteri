@@ -669,9 +669,10 @@ function portions(t){
 let _ep=null;
 const livePortions=()=>_ep||(_ep=S.tx.filter(t=>t.type==='gider').flatMap(portions));
 /* kesim tarihleri: ekstreden öğrenilen gerçek tarihler (card.cuts {kesim:sonÖdeme}) aynı aydaki hesaplanan tarihin yerine geçer */
-function cutCands(card,dateStr){const d=parse(dateStr);const known=card.cuts||{};const out=[];for(let i=-2;i<=2;i++){const g=dayIn(d.getFullYear(),d.getMonth()+i,card.cutDay);out.push(Object.keys(known).find(x=>x.slice(0,7)===g.slice(0,7))||g)}return out.sort()}
+/* 'YYYY-MM':'skip' → o ay kesim yok (kesim günü değişince banka o ay kesmedi; ör. 25 Ara'dan sonra 1 Şub) */
+function cutCands(card,dateStr){const d=parse(dateStr);const known=card.cuts||{};const out=[];for(let i=-3;i<=3;i++){const g=dayIn(d.getFullYear(),d.getMonth()+i,card.cutDay);const mk=g.slice(0,7);const kd=Object.keys(known).find(x=>x.length===10&&x.slice(0,7)===mk);if(!kd&&known[mk]==='skip')continue;out.push(kd||g)}return out.sort()}
 /* kesim/son ödeme günü elle değişince: geçmiş kesimler kalır, gelecektekiler yeni günlere göre yeniden hesaplanır */
-function fixCuts(cuts,cutDay,dueDay,oldCut){const out={};const t=today();Object.entries(cuts||{}).forEach(([k,v])=>{if(k<=t){out[k]=v;return}if(oldCut&&oldCut!==cutDay)return;out[k]=dueFor({cutDay,dueDay},k)});return out}
+function fixCuts(cuts,cutDay,dueDay,oldCut){const out={};const t=today();Object.entries(cuts||{}).forEach(([k,v])=>{if(k.length===7){if(k<=t.slice(0,7))out[k]=v;return}if(k<=t){out[k]=v;return}if(oldCut&&oldCut!==cutDay)return;out[k]=dueFor({cutDay,dueDay},k)});return out}
 function cutFor(card,dateStr){return cutCands(card,dateStr).find(c=>c>=dateStr)}
 function dueFor(card,cut){if(card.cuts&&card.cuts[cut])return card.cuts[cut];const d=parse(cut);return card.dueDay>card.cutDay?dayIn(d.getFullYear(),d.getMonth(),card.dueDay):dayIn(d.getFullYear(),d.getMonth()+1,card.dueDay)}
 /* banka taksiti her ay alışverişin yapıldığı gün düşer (17'sinde alındıysa her ayın 17'si): o ekstre dönemindeki aynı gün */
@@ -682,7 +683,7 @@ function prevCut(card,cut){const c=cutCands(card,cut).filter(x=>x<cut);return c[
 /* kesim günü bitmeden ekstre kesilmiş sayılmaz: kesim günündeki harcamalar da o ekstreye girer (banka gün sonunda keser) */
 /* ekstre senin onayınla kesilir: kesim günü geçse de bankayla karşılaştırıp onaylayana (ya da bankanın tutarını girene) kadar dönem açık kalır.
    Son ödeme günü geçerse kendiliğinden kesilmiş sayılır. Bu özellikten önceki kesimler onaylı sayılır. */
-const APP_VER='v187';
+const APP_VER='v188';
 let CUTCONF_FROM='2026-11-24';
 const cutOk=(card,c)=>{const s=S.stmts.find(x=>x.cardId===card.id&&x.cut===c);return !!(s&&(s.confirmed||s.manualTotal!=null||s.paid||s.checked))};
 function pendingCut(card){if(!hasDays(card))return null;const t=today();const c=cutCands(card,t).filter(x=>x<t);const lc=c[c.length-1];return lc&&lc>=CUTCONF_FROM&&!cutOk(card,lc)&&dueFor(card,lc)>=t?lc:null}
@@ -4108,7 +4109,10 @@ document.addEventListener('submit',async e=>{
       await saveTx([o,...extra]);closeSheet();if(type==='gider'&&o.personId===ME)setTimeout(()=>budgetAlert([catVal(o.category,o.sub)],'Kaydedildi'),300);else{toast('Kaydedildi');const fo=!old&&(type==='gelir'||type==='tahsilat')&&!o.cardId&&!o.await&&o.date<=today()?fundOffer(o.account,o.amount):'';if(fo)setTimeout(()=>openSheet(head('Para girdi')+fo),300)}break}
     case 'card':{const cut=Math.round(num(g('cutDay'))),due=Math.round(num(g('dueDay')));if(cut<1||cut>31||due<1||due>31){toast('Günler 1-31 arası olmalı');return}const ex=cardById(g('id'));
       const cuts=fixCuts(ex?.cuts,cut,due,ex?.cutDay);
-      await put({...(ex||{}),id:g('id')||undefined,k:'card',name:g('name').trim(),limit:g('limitOf')?0:(num(g('limit'))||0),limitOf:g('limitOf')||'',cutDay:cut,dueDay:due,cuts,holderId:g('holderId')||'',ticari:fd.has('ticari'),instMode:fd.has('instDayMode')?'day':'cut',ts:ex?.ts||Date.now()});closeSheet();toast('Kart kaydedildi');break}
+      /* günler değişince yeni kurala göre geçmişte kalan ama bankanın kesmediği kesim oluşmasın: son gerçek kesimden sonra bugüne kadar olan o aylar atlanır */
+      let skipNote='';if(ex&&hasDays(ex)&&(ex.cutDay!==cut||ex.dueDay!==due)){const oc=cutFor(ex,today());const oldLc=oc===today()?oc:prevCut(ex,oc);{let k=oldLc;for(let i=0;i<24&&k;i++){if(!cuts[k])cuts[k]=dueFor(ex,k);k=prevCut(ex,k)}}/* geçmiş kesimler eski günleriyle sabitlenir: eski ekstreler ve borç değişmez */const nc={...ex,cutDay:cut,dueDay:due,cuts};
+        cutCands(nc,today()).filter(k=>k>oldLc&&k<=today()&&!cuts[k]).forEach(k=>{cuts[k.slice(0,7)]='skip';skipNote=` · son kesim ${fmtD(oldLc)} kaldı, yeni ilk kesim ${fmtD(cutFor({...nc,cuts},addDays(today(),1)))}`})}
+      await put({...(ex||{}),id:g('id')||undefined,k:'card',name:g('name').trim(),limit:g('limitOf')?0:(num(g('limit'))||0),limitOf:g('limitOf')||'',cutDay:cut,dueDay:due,cuts,holderId:g('holderId')||'',ticari:fd.has('ticari'),instMode:fd.has('instDayMode')?'day':'cut',ts:ex?.ts||Date.now()});closeSheet();toast('Kart kaydedildi'+skipNote,6000);break}
     case 'paycard':{const c=cardById(g('cardId'));const amt=num(g('amount'));if(amt<=0)return;const d=g('date')||today();await saveTx([{id:newId(),type:'transfer',amount:amt,date:d,account:g('account')||'',toCardId:c.id,merchant:`${c.name} borç ödemesi`,ts:Date.now(),via:'manuel'}]);
       const st=cardState(c);if(st&&!st.noDays&&!st.last.paid&&st.last.total>0.5&&amt>=st.last.total-1){const ex=S.stmts.find(x=>x.cardId===c.id&&x.cut===st.last.cut);await put({...(ex||{}),id:ex?.id,k:'stmt',cardId:c.id,cut:st.last.cut,paid:true})}
       closeSheet();toast('Ödeme kaydedildi');break}
@@ -4233,7 +4237,7 @@ document.addEventListener('submit',async e=>{
     case 'catadd':case 'catnew':{const t=catTree();const m=String(g('main')||'').trim();const sb=String(g('sub')||'').trim();if(!m)return;if(!t[m])t[m]=[];if(sb&&!t[m].includes(sb))t[m].push(sb);await saveTree(t);
       if(f.dataset.form==='catnew'){if(catEditMode||!catTarget)openCatPop(undefined,sb?m:undefined);else setCat(catVal(m,sb))}else{toast('Eklendi');setTimeout(()=>{settingsSheet();const d=[...document.querySelectorAll('.catedit')].find(x=>x.querySelector('summary span')?.textContent===m);if(d)d.open=true},150)}break}
     case 'cutfix':{const c=cardById(g('id'));const cut=g('cut'),nc=g('cutDate'),nd=g('dueDate');if(!nc||!nd)return;if(nd<nc){toast('Son ödeme kesimden önce olamaz');return}
-      const cuts={};Object.entries(c.cuts||{}).forEach(([k,v])=>{if(k.slice(0,7)!==nc.slice(0,7)&&k.slice(0,7)!==cut.slice(0,7))cuts[k]=v});cuts[nc]=nd;await put({...c,cuts});
+      const cuts={};Object.entries(c.cuts||{}).forEach(([k,v])=>{if(k.slice(0,7)!==nc.slice(0,7)&&k.slice(0,7)!==cut.slice(0,7))cuts[k]=v});cuts[nc]=nd;if(nc.slice(0,7)!==cut.slice(0,7)&&(nc>cut))cuts[cut.slice(0,7)]='skip';await put({...c,cuts});
       {const mv=S.tx.filter(t=>t.cardId===c.id&&t.stmtCut===cut&&nc!==cut).map(t=>{const o={...t,stmtCut:nc};if(nc>today()&&t.lump==='stmt'){o.lump='open';o.merchant=`${c.name} dönem içi kullanım`}return o});if(mv.length)await saveTx(mv)}
       const ex=S.stmts.find(x=>x.cardId===c.id&&x.cut===cut);if(ex&&nc!==cut&&!ex.paid&&ex.manualTotal==null)await del(ex.id);
       toast(nc>today()?`Ekstre henüz kesilmedi · kesim ${fmtD(nc)}`:`Kesim tarihi ${fmtD(nc)} oldu`,5000);cardTab[c.id]=nc>today()?'cur':'last';openSheet(head(esc(c.name))+cardBlock(cardById(c.id),cardState(cardById(c.id))));break}
@@ -4259,7 +4263,7 @@ document.addEventListener('submit',async e=>{
       else{const st=cardState(c);cut=st&&!st.noDays?(g('lcut')||cutFor(c,today())):'';
         /* uygulama kesilmiş saydı ama banka kesmedi: o ayın kesimi bankanın tarihine taşınır, o ekstreye bağlı kayıtlar da */
         if(cut&&cut<=today()&&!pendingCut(c)&&!cutOk(c,cut)){const nc=g('ncut');if(!nc||nc<=today()){toast('Bankanın kesim tarihini yaz (bugünden sonra)');return}
-          const due=addDays(nc,daysBetween(cut,dueFor(c,cut)));const cuts={};Object.entries(c.cuts||{}).forEach(([k,v])=>{if(k.slice(0,7)!==nc.slice(0,7)&&k.slice(0,7)!==cut.slice(0,7))cuts[k]=v});cuts[nc]=due;await put({...c,cuts});c.cuts=cuts;
+          const due=addDays(nc,daysBetween(cut,dueFor(c,cut)));const cuts={};Object.entries(c.cuts||{}).forEach(([k,v])=>{if(k.slice(0,7)!==nc.slice(0,7)&&k.slice(0,7)!==cut.slice(0,7))cuts[k]=v});cuts[nc]=due;if(nc.slice(0,7)!==cut.slice(0,7))cuts[cut.slice(0,7)]='skip';await put({...c,cuts});c.cuts=cuts;
           const mv=S.tx.filter(t=>t.cardId===c.id&&t.stmtCut===cut&&t.lump!=='open').map(t=>({...t,stmtCut:nc,...(t.lump==='stmt'?{lump:'open'}:{})}));if(mv.length)await saveTx(mv);
           const ex=S.stmts.find(x=>x.cardId===c.id&&x.cut===cut);if(ex&&!ex.paid&&ex.manualTotal==null)await del(ex.id);cut=nc}
         date=today()<=cut||!cut?today():cut}
